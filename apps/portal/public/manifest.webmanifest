@@ -1,0 +1,19 @@
+{
+  "name": "Plataforma Institucional · Colegio Marina de Chile",
+  "short_name": "Marina de Chile",
+  "description": "Gestión diaria, Banco de Material y Trayectoria Escolar del Colegio Marina de Chile.",
+  "lang": "es-CL",
+  "start_url": "./#/gestion",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#102046",
+  "theme_color": "#102046",
+  "icons": [
+    {
+      "src": "./escudo.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

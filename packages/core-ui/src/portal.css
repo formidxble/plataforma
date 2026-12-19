@@ -29,12 +29,13 @@
   color: #e2e8f0;
 }
 
-.mch-portal-brand__dot {
-  width: 9px;
-  height: 9px;
-  border-radius: 999px;
-  background: #38bdf8;
-  box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.25);
+.mch-portal-brand__logo {
+  width: 24px;
+  height: auto;
+  border-radius: 4px;
+  background: #ffffff;
+  padding: 1px 2px;
+  display: block;
 }
 
 .mch-portal-tabs {
@@ -188,9 +189,19 @@
 .mch-embed-shell {
   display: flex;
   flex-direction: column;
-  height: calc(100vh - 46px);
+  height: calc(100dvh - 46px);
   background: #f1f5f9;
   font-family: "Inter", system-ui, -apple-system, sans-serif;
+}
+
+@media (max-width: 768px) {
+  .mch-portal-bar {
+    position: static;
+  }
+
+  .mch-embed-shell {
+    height: 100dvh;
+  }
 }
 
 .mch-embed-toolbar {

@@ -44,7 +44,11 @@ export function PortalBar({
     <div className="mch-portal-bar" role="navigation" aria-label="Selector de aplicaciones">
       <div className="mch-portal-bar__inner">
         <div className="mch-portal-brand">
-          <span className="mch-portal-brand__dot" aria-hidden="true" />
+          <img
+            src="./escudo.png"
+            alt={`Escudo ${schoolName}`}
+            className="mch-portal-brand__logo"
+          />
           <span className="mch-portal-brand__school">{schoolName}</span>
         </div>
 

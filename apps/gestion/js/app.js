@@ -112,6 +112,12 @@ function render(fondo) {
   syncEl.innerHTML = `${ic('cloud')}<span class="dot ${st[1]}"></span>`;
   syncEl.title = `${st[0]}${e.error ? ' · ' + e.error : e.email ? ` · ${e.email} (${e.rol}${e.rev ? ' · rev ' + e.rev : ''})` : ''}`;
   syncEl.setAttribute('aria-label', syncEl.title);
+  const topTitle = $('#top-title'), topSub = $('#brand');
+  if (topTitle && topSub) {
+    const fTop = ui.fecha || L.hoy();
+    topTitle.textContent = L.DIAS[L.dow(fTop)] || 'Gestión';
+    topSub.textContent = L.fechaLarga(fTop);
+  }
   const v = $('#view'), y = window.scrollY;
   if (!all('funcionarios').length && ui.view !== 'config') v.innerHTML = vacio();
   else v.innerHTML = ({ hoy: vHoy, semana: vSemana, calendario: vCal, horarios: vHorarios, tramites: vTramites, ...D.vistas, plan: () => P.vPlan(head), config: vCfg, revision: vRevision }[ui.view] || vHoy)();
@@ -181,16 +187,17 @@ function vHoy() {
   const evs = r.eventos.slice().sort((a, b) => L.ordenSec(a) - L.ordenSec(b) || L.horaInicio(a) - L.horaInicio(b)); // información primero, externas al final; dentro, por hora
   const evl = l => l.length ? l.map(e => evChip(e)).join('') : '<p class="muted sm">Sin actividades.</p>';
   const titHoy = `<span class="tit-nav"><button class="ibtn sm" data-a="fecha" data-n="-1" aria-label="Día anterior">${ic('left')}</button><button class="tit-btn" data-a="fecha-hoy" title="Ir a hoy">${esc(f === L.hoy() ? 'Hoy' : L.DIAS[L.dow(f)])}</button><button class="ibtn sm" data-a="fecha" data-n="1" aria-label="Día siguiente">${ic('right')}</button></span>${w ? ` <span class="sem-pill">${esc(L.etiquetaSemana(w))}${w.semestre ? ` · Sem. ${esc(w.semestre)}` : ''}</span>` : ''}`;
-  const actsHoy = ed() ? `<button class="btn sm" data-a="nueva-susp">${ic('cal')} Sin clases</button><button class="btn sm" data-a="nuevo-ev" data-f="${f}">${ic('plus')} Actividad</button><button class="btn sm dark" data-a="nueva-aus">${ic('plus')} Ausencia</button>` : '';
-  return head(titHoy, L.fechaLarga(f), actsHoy) +
+  const btnAus = ed() ? `<button class="btn sm dark" data-a="nueva-aus">${ic('plus')} Ausencia</button>` : '';
+  const btnAct = ed() ? `<button class="btn sm" data-a="nuevo-ev" data-f="${f}">${ic('plus')} Actividad</button>` : '';
+  return head(titHoy, '', '') +
     `${cardSolicitudes()}
     ${P.bloqueHoy(f)}
     <div class="grid2w">
-      <div class="card"><div class="ch"><h3>Ausencias y cobertura${r.afectados ? ` <span class="ch-meta">${r.cubiertos}/${r.afectados} cubiertos</span>` : ''}</h3>${sin ? `<span class="tag pink">${sin} sin cubrir</span>` : r.afectados ? '<span class="tag green">Cubierto</span>' : ''}</div>
+      <div class="card"><div class="ch"><h3>Ausencias y cobertura${r.afectados ? ` <span class="ch-meta">${r.cubiertos}/${r.afectados} cubiertos</span>` : ''}</h3><div class="ch-acts">${sin ? `<span class="tag pink">${sin} sin cubrir</span>` : r.afectados ? '<span class="tag green">Cubierto</span>' : ''}${btnAus}</div></div>
         ${r.aus.length ? r.aus.map(a => tarjetaAusencia(a, f)).join('') : `<div class="okbox">${ic('check')}<p>${r.sinAccion.length || sinHoras.length ? 'Sin ausencias que requieran reemplazo hoy.' : 'Sin ausencias registradas para este día.'}</p></div>`}
         ${r.sinAccion.length ? `<p class="muted sm sin-accion">También ausentes, sin acción: ${r.sinAccion.map(a => `<button class="lnk" data-a="reemp" data-id="${a.id}">${esc(nc(nomAus(a)))}</button> <span>(${L.modoReemp(a) === 'contratado' ? 'reemplazo contratado: ' + esc(nc(L.cob(a)['*|*'])) : 'no requiere reemplazo'})</span>`).join(' · ')}</p>` : ''}</div>
       <div class="col">
-        <div class="card"><div class="ch"><h3>Actividades del día</h3></div>
+        <div class="card"><div class="ch"><h3>Actividades del día</h3><div class="ch-acts">${btnAct}</div></div>
           ${evl(evs)}${L.suspensionesDe(f).length ? `<h4>Cursos sin clases</h4><div class="chips">${L.suspensionesDe(f).map(x => `<button class="chip susp" ${ed() ? `data-a="edit-susp" data-id="${x.id}"` : ''} title="${esc(x.motivo || '')}">${esc(String(x.cursos).split(',').map(c => L.cursoCorto(c.trim())).join(', '))}${L.textoTramo(x.jornada) ? ' · ' + esc(L.textoTramo(x.jornada)) : ''} <small>${esc(x.motivo || '')}</small></button>`).join('')}</div><p class="muted sm">Sus docentes quedan disponibles para reemplazos en esas horas.</p>` : ''}${sinHoras.length ? `<h4>Ausentes sin clases que cubrir</h4><div class="chips">${sinHoras.map(a => `<button class="chip" data-a="${/^(LICENCIA|ADMINISTRATIVO|ADMIN_MEDIO)$/.test(a.tipo) ? 'reemp' : 'edit-aus'}" data-id="${a.id}" title="${esc((L.AUS_TIPOS[a.tipo] || a.tipo) + (L.textoTramo(a.jornada) ? ' · ' + L.textoTramo(a.jornada) : ''))}">${esc(nc(nomAus(a)))} <small>${esc(L.AUS_TIPOS[a.tipo] || a.tipo)}</small></button>`).join('')}</div>` : ''}${L.cumplesEntre(f, f).length ? `<h4>🎂 Cumpleaños</h4><div class="chips">${L.cumplesEntre(f, f).map(c => { const cid = c.func_id || c.id, ok = adm() || (ed() && /^CU/.test(cid)); return `<button class="chip cum" data-a="${ok ? 'edit-cum' : 'nada'}" data-id="${esc(cid)}">${esc(L.nombreCumple(c))}</button>`; }).join('')}</div>` : ''}</div>
         <div class="card parte parte-row"><div><h3>Parte diario</h3><p class="muted sm">Listo para Gmail o WhatsApp.</p></div><button class="btn sm dark" data-a="parte">${ic('mail')} Generar 08:00</button></div>
       </div>
@@ -782,7 +789,7 @@ function grillaHor(blocks, rows, modo, pref) {
 }
 function vHor() {
   const tabs = `<div class="pills"><button class="pill sm ${ui.hTab === 'curso' ? 'on' : ''}" data-a="htab" data-v="curso">Por curso</button><button class="pill sm ${ui.hTab === 'docente' ? 'on' : ''}" data-a="htab" data-v="docente">Por docente / PIE</button><button class="pill sm ${ui.hTab === 'sabana' ? 'on' : ''}" data-a="htab" data-v="sabana">Sábana</button></div>`;
-  const l = lunes(), w = L.semanaDe(l), hd = head('Horarios', `${L.etiquetaSemana(w)} · ${L.fechaCorta(l)} al ${L.fechaCorta(L.addDias(l, 4))}`, navFecha(7, 'Semana actual')) + `<div class="vbar">${horTabs()}<span class="grow"></span>${tabs}</div>`;
+  const l = lunes(), w = L.semanaDe(l), btnSusp = ed() ? `<button class="btn sm" data-a="nueva-susp">${ic('cal')} Sin clases</button>` : '', hd = head('Horarios', `${L.etiquetaSemana(w)} · ${L.fechaCorta(l)} al ${L.fechaCorta(L.addDias(l, 4))}`, btnSusp + navFecha(7, 'Semana actual')) + `<div class="vbar">${horTabs()}<span class="grow"></span>${tabs}</div>`;
   if (ui.hTab === 'docente') {
     const f = get('funcionarios', ui.func) || funcOrd()[0]; if (!f) return hd; ui.func = f.id;
     const bs = all('bloques').filter(b => b.func_id === f.id), usados = new Set(bs.map(b => L.bloqueDe(b.ini, b.fin))), rows = L.BLOQUES.filter(r => usados.has(r.c) || (r.c !== 'M8' && r.c !== 'T7'));
