@@ -112,11 +112,10 @@ function render(fondo) {
   syncEl.innerHTML = `${ic('cloud')}<span class="dot ${st[1]}"></span>`;
   syncEl.title = `${st[0]}${e.error ? ' · ' + e.error : e.email ? ` · ${e.email} (${e.rol}${e.rev ? ' · rev ' + e.rev : ''})` : ''}`;
   syncEl.setAttribute('aria-label', syncEl.title);
-  const topTitle = $('#top-title'), topSub = $('#brand');
-  if (topTitle && topSub) {
-    const fTop = ui.fecha || L.hoy();
-    topTitle.textContent = L.DIAS[L.dow(fTop)] || 'Gestión';
-    topSub.textContent = L.fechaLarga(fTop);
+  const topDay = $('#top-day');
+  if (topDay) {
+    const fTop = ui.fecha || L.hoy(), wTop = L.semanaDe(fTop);
+    topDay.innerHTML = `<span class="tit-nav"><button class="ibtn sm" data-a="fecha" data-n="-1" aria-label="Día anterior">${ic('left')}</button><button class="tit-btn" data-a="fecha-hoy" title="Ir a hoy">${esc(fTop === L.hoy() ? 'Hoy' : L.DIAS[L.dow(fTop)])}</button><button class="ibtn sm" data-a="fecha" data-n="1" aria-label="Día siguiente">${ic('right')}</button></span><span class="top-day__meta"><small>${esc(L.fechaLarga(fTop))}${wTop ? ` · ${esc(L.etiquetaSemana(wTop))}${wTop.semestre ? ` · Sem. ${esc(wTop.semestre)}` : ''}` : ''}</small></span>`;
   }
   const v = $('#view'), y = window.scrollY;
   if (!all('funcionarios').length && ui.view !== 'config') v.innerHTML = vacio();
@@ -186,11 +185,9 @@ function vHoy() {
   const sinHoras = r0.aus.filter(a => !L.afectados({ ...a, jornada: 'AMBAS' }, f).length), r = { ...r0, aus: r0.aus.filter(a => !sinHoras.includes(a)) };
   const evs = r.eventos.slice().sort((a, b) => L.ordenSec(a) - L.ordenSec(b) || L.horaInicio(a) - L.horaInicio(b)); // información primero, externas al final; dentro, por hora
   const evl = l => l.length ? l.map(e => evChip(e)).join('') : '<p class="muted sm">Sin actividades.</p>';
-  const titHoy = `<span class="tit-nav"><button class="ibtn sm" data-a="fecha" data-n="-1" aria-label="Día anterior">${ic('left')}</button><button class="tit-btn" data-a="fecha-hoy" title="Ir a hoy">${esc(f === L.hoy() ? 'Hoy' : L.DIAS[L.dow(f)])}</button><button class="ibtn sm" data-a="fecha" data-n="1" aria-label="Día siguiente">${ic('right')}</button></span>${w ? ` <span class="sem-pill">${esc(L.etiquetaSemana(w))}${w.semestre ? ` · Sem. ${esc(w.semestre)}` : ''}</span>` : ''}`;
   const btnAus = ed() ? `<button class="btn sm dark" data-a="nueva-aus">${ic('plus')} Ausencia</button>` : '';
   const btnAct = ed() ? `<button class="btn sm" data-a="nuevo-ev" data-f="${f}">${ic('plus')} Actividad</button>` : '';
-  return head(titHoy, '', '') +
-    `${cardSolicitudes()}
+  return `${cardSolicitudes()}
     ${P.bloqueHoy(f)}
     <div class="grid2w">
       <div class="card"><div class="ch"><h3>Ausencias y cobertura${r.afectados ? ` <span class="ch-meta">${r.cubiertos}/${r.afectados} cubiertos</span>` : ''}</h3><div class="ch-acts">${sin ? `<span class="tag pink">${sin} sin cubrir</span>` : r.afectados ? '<span class="tag green">Cubierto</span>' : ''}${btnAus}</div></div>

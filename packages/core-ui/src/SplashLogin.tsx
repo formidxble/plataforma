@@ -14,7 +14,7 @@ interface SplashLoginProps {
 
 export function SplashLogin({
   schoolName = "Colegio Marina de Chile",
-  logoSrc = "./escudo.png",
+  logoSrc = "./logo-70.png",
 }: SplashLoginProps) {
   const { ready, error, signInWithGoogle } = useAuth();
   const btnRef = useRef<HTMLDivElement | null>(null);

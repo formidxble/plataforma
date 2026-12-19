@@ -716,3 +716,41 @@ input:focus, select:focus, textarea:focus { border-color: var(--navy); box-shado
   .shell { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
   .bnav { position: fixed; bottom: calc(8px + env(safe-area-inset-bottom)); z-index: 40; }
 }
+
+/* Barra superior de Gestión del mismo color del fondo con línea amarilla separadora y selector de día integrado */
+.top {
+  background: var(--bg) !important;
+  color: var(--navy) !important;
+  box-shadow: none !important;
+  clip-path: none !important;
+  border-bottom: 3px solid var(--gold) !important;
+  margin: -18px -22px 16px !important;
+  padding: 10px 22px !important;
+  align-items: center !important;
+}
+.top-day { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
+.top-day .tit-nav { display: inline-flex; align-items: center; gap: 6px; }
+.top-day .tit-btn { font-size: 1.25rem; font-weight: 800; color: var(--navy); background: transparent; border: 0; padding: 0 2px; cursor: pointer; }
+.top-day__meta small { display: block; font-size: 0.76rem; color: #475569; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.top .ibtn, .top .sync {
+  background: #ffffff !important;
+  border: 1px solid rgba(32, 64, 112, 0.18) !important;
+  color: var(--navy) !important;
+}
+.top .ibtn:hover, .top .sync:hover { background: #e2e8f0 !important; }
+.top .nav .pill {
+  color: var(--navy) !important;
+  border-radius: 999px !important;
+  padding: 7px 14px !important;
+  height: auto !important;
+}
+.top .nav .pill:hover { background: rgba(32, 64, 112, 0.08) !important; }
+.top .nav .pill.on {
+  background: var(--navy) !important;
+  color: #ffffff !important;
+}
+@media (max-width: 760px) {
+  .top { margin: -10px -12px 12px !important; padding: 8px 12px !important; }
+  .top-day .tit-btn { font-size: 1.1rem; }
+  .top-day__meta small { font-size: 0.72rem; }
+}

@@ -24,6 +24,16 @@ window.app = {
       try {
         State.loginOptions = await API.call('bootstrap');
         this.applyPhoto(State.loginOptions.bgImage);
+        // SSO automático con el Portal Unificado (mismo origen): si ya inició sesión con Google, entra directo
+        if (!API.token && !State.demo) {
+          try {
+            const pSess = JSON.parse(sessionStorage.getItem('mch_plataforma_session_v1') || 'null');
+            if (pSess && pSess.idToken && pSess.expiresAt > Date.now()) {
+              const gRes = await API.call('loginGoogle', { credential: pSess.idToken });
+              if (gRes && gRes.token) { API.setToken(gRes.token); State.currentUser = gRes.user; }
+            }
+          } catch (e) { /* si falla, muestra el botón de Google normal */ }
+        }
         if (API.token && !State.demo) await DB.load();
         ok = true;
       } catch (e) { ultimo = e; if (esAuth(e)) break; await new Promise(r => setTimeout(r, 700 * (i + 1))); }
