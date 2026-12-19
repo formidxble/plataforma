@@ -39,6 +39,7 @@ jobs:
       - name: Verificar artefactos generados
         run: |
           test -f dist/index.html
+          test -f dist/gestion/index.html
           test -f dist/trayectorias/index.html
       - name: Configurar Pages
         uses: actions/configure-pages@v5

@@ -115,6 +115,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setUser(next);
       try {
         sessionStorage.setItem(SESSION_KEY, JSON.stringify(next));
+        // SSO compartido con apps/gestion en el mismo origen
+        sessionStorage.setItem("sigutp:tok", credential);
       } catch {
         // sin sessionStorage
       }
@@ -168,6 +170,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setError("");
     try {
       sessionStorage.removeItem(SESSION_KEY);
+      sessionStorage.removeItem("sigutp:tok");
     } catch {
       // noop
     }

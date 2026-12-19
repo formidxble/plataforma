@@ -22,7 +22,7 @@ const APPS: Array<{
   icon: React.ComponentType<{ size?: number }>;
 }> = [
   { key: "material", label: "Banco de Material", icon: BookOpen },
-  { key: "gestion", label: "Gestión", badge: "Fase 2", icon: CalendarDays },
+  { key: "gestion", label: "Gestión", icon: CalendarDays },
   {
     key: "trayectoria",
     label: "Trayectoria Escolar",

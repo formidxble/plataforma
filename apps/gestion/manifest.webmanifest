@@ -1,0 +1,3 @@
+{ "name": "Gestión · Colegio Marina de Chile", "short_name": "Gestión", "start_url": "./", "scope": "./", "display": "standalone", "lang": "es-CL",
+  "background_color": "#edf1f7", "theme_color": "#204070",
+  "icons": [{ "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }] }
