@@ -23,12 +23,7 @@ const APPS: Array<{
 }> = [
   { key: "material", label: "Banco de Material", icon: BookOpen },
   { key: "gestion", label: "Gestión", icon: CalendarDays },
-  {
-    key: "trayectoria",
-    label: "Trayectoria Escolar",
-    badge: "Fase 3",
-    icon: GraduationCap,
-  },
+  { key: "trayectoria", label: "Trayectoria Escolar", icon: GraduationCap },
 ];
 
 export function PortalBar({

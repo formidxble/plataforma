@@ -13,7 +13,7 @@
     "typecheck": "npm --workspace=@mch/core-ui run typecheck && npm --workspace=@mch/portal run typecheck",
     "build:portal": "npm --workspace=@mch/portal run build",
     "build:trayectorias": "npm --prefix apps/trayectorias-simce run build",
-    "build:all": "npm run build:portal && npm run build:trayectorias && rm -rf dist && mkdir -p dist/trayectorias dist/gestion && cp -R apps/portal/dist/. dist/ && cp -R apps/trayectorias-simce/dist/. dist/trayectorias/ && cp -R apps/gestion/. dist/gestion/",
+    "build:all": "npm run build:portal && npm run build:trayectorias && rm -rf dist && mkdir -p dist/trayectorias dist/gestion dist/trayectoria && cp -R apps/portal/dist/. dist/ && cp -R apps/trayectorias-simce/dist/. dist/trayectorias/ && cp -R apps/gestion/. dist/gestion/ && cp -R apps/trayectoria/. dist/trayectoria/",
     "preview": "npm --workspace=@mch/portal run preview"
   }
 }
