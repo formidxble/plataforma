@@ -9,7 +9,7 @@ export default function GestionModule() {
       <iframe
         key={user?.email || "anon"}
         title="Gestión Institucional — Colegio Marina de Chile"
-        src="./gestion/index.html"
+        src="./gestion/index.html#hoy"
         className="mch-embed-frame"
       />
     </section>

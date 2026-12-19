@@ -21,8 +21,8 @@ const APPS: Array<{
   badge?: string;
   icon: React.ComponentType<{ size?: number }>;
 }> = [
-  { key: "material", label: "Banco de Material", icon: BookOpen },
   { key: "gestion", label: "Gestión", icon: CalendarDays },
+  { key: "material", label: "Banco de Material", icon: BookOpen },
   { key: "trayectoria", label: "Trayectoria Escolar", icon: GraduationCap },
 ];
 
