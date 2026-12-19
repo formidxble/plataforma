@@ -1,0 +1,12 @@
+node_modules/
+dist/
+apps/*/dist/
+.DS_Store
+*.log
+.env
+.env.local
+.clasp.json
+real/
+*.bak
+__pycache__/
+*.pyc

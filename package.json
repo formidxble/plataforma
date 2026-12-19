@@ -1,0 +1,19 @@
+{
+  "name": "mch-plataforma",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Plataforma Unificada del Colegio Marina de Chile (Banco de Material y Planificación, Gestión y Trayectoria Escolar)",
+  "workspaces": [
+    "packages/core-ui",
+    "apps/portal"
+  ],
+  "scripts": {
+    "dev": "npm --workspace=@mch/portal run dev",
+    "dev:trayectorias": "npm --prefix apps/trayectorias-simce run dev",
+    "typecheck": "npm --workspace=@mch/core-ui run typecheck && npm --workspace=@mch/portal run typecheck",
+    "build:portal": "npm --workspace=@mch/portal run build",
+    "build:trayectorias": "npm --prefix apps/trayectorias-simce run build",
+    "build:all": "npm run build:portal && npm run build:trayectorias && rm -rf dist && mkdir -p dist/trayectorias && cp -R apps/portal/dist/. dist/ && cp -R apps/trayectorias-simce/dist/. dist/trayectorias/",
+    "preview": "npm --workspace=@mch/portal run preview"
+  }
+}
