@@ -95,7 +95,7 @@ function instalarPlataformaCompleta() {
     TRAY_REGISTROS_SHEET_ID: ssRegistros.getId(),
     TRAY_PLANES_SHEET_ID: ssPlanes.getId(),
     TRAY_EVIDENCIAS_FOLDER_ID: dirEvidencias.getId(),
-    GOOGLE_CLIENT_ID: '32573029246-77gl0qesv05r3g18t0oolpiv3dlaru9i.apps.googleusercontent.com',
+    GOOGLE_CLIENT_ID: '869577008731-caerolmm4ch1gj1sprhmibkifljajll1.apps.googleusercontent.com',
     DOMINIO: 'andaliensur.cl'
   };
   guardarVariablesMaestra_(ssMaestra, vars, owner);

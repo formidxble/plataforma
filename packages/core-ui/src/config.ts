@@ -6,13 +6,15 @@ export const DEFAULT_CONFIG: PlatformConfig = {
   appName: "Plataforma Marina de Chile",
   schoolName: "Colegio Marina de Chile",
   domain: "andaliensur.cl",
-  // Mismo OAuth Client ID institucional del proyecto trayectoria-escolar (no es secreto)
   googleClientId:
-    "32573029246-77gl0qesv05r3g18t0oolpiv3dlaru9i.apps.googleusercontent.com",
+    "869577008731-caerolmm4ch1gj1sprhmibkifljajll1.apps.googleusercontent.com",
   apiUrls: {
-    material: "",
-    gestion: "",
-    trayectoria: "",
+    material:
+      "https://script.google.com/macros/s/AKfycbyENCYhXvWtz2Z2aQZbxqV4AlrNf52rX_itVh4rbKse-3OD9nu3f54csSgH0-HwpnuTVQ/exec",
+    gestion:
+      "https://script.google.com/macros/s/AKfycbxuo1Bf2W3kJU2t0jy6gva9avgCwy2oXXP0rnxvE93JTf03S1p_nW6ZkpYWhH2YgVI/exec",
+    trayectoria:
+      "https://script.google.com/macros/s/AKfycbzE0BqEzrVc4HYUiL4M4xcwIF2XnfC67bYlzldHxt-OHoA7D6N2HoNcGO9cHm3VgYLEPw/exec",
   },
   legacyUrls: {
     gestion: "https://formidxble.github.io/mch-gestion/",

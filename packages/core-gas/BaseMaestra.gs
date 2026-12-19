@@ -63,7 +63,7 @@ function instalarMaestra() {
   var props = PropertiesService.getScriptProperties();
   if (!props.getProperty('DOMINIO')) props.setProperty('DOMINIO', 'andaliensur.cl');
   if (!props.getProperty('GOOGLE_CLIENT_ID')) {
-    props.setProperty('GOOGLE_CLIENT_ID', '32573029246-77gl0qesv05r3g18t0oolpiv3dlaru9i.apps.googleusercontent.com');
+    props.setProperty('GOOGLE_CLIENT_ID', '869577008731-caerolmm4ch1gj1sprhmibkifljajll1.apps.googleusercontent.com');
   }
   invalidarCacheMaestra_();
   Logger.log('Base_Maestra lista en: ' + ss.getUrl() + ' (ID: ' + ss.getId() + ')');

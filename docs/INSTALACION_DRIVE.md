@@ -40,7 +40,7 @@ Ten abierta la pestaña **`00_Variables`** de `Base_Maestra` para copiar los IDs
    - Barra izquierda → ícono de **engranaje ⚙️ (Configuración del proyecto)** → **Propiedades de la secuencia de comandos** → **Agregar propiedad**:
      - `MAESTRA_SHEET_ID` → *(valor de `00_Variables`)*
      - `MATERIAL_SHEET_ID` → *(valor de `00_Variables`)*
-     - `GOOGLE_CLIENT_ID` → `32573029246-77gl0qesv05r3g18t0oolpiv3dlaru9i.apps.googleusercontent.com`
+     - `GOOGLE_CLIENT_ID` → `869577008731-caerolmm4ch1gj1sprhmibkifljajll1.apps.googleusercontent.com`
      - `DOMINIO` → `andaliensur.cl`
    - Haz clic en **Guardar propiedades de secuencia de comandos**.
 5. Publica como **Aplicación web**:
@@ -59,7 +59,7 @@ Solo requiere **1 archivo**:
 2. En **`Código.gs`**, borra lo que trae y pega [`packages/core-gas/apps/api-gestion/Code.gs`](../packages/core-gas/apps/api-gestion/Code.gs). Guarda (`⌘S`).
 3. Ve a **⚙️ Configuración del proyecto → Propiedades de la secuencia de comandos** y agrega:
    - `MAESTRA_SHEET_ID` → *(ID de `Base_Maestra`)*
-   - `GOOGLE_CLIENT_ID` → `32573029246-77gl0qesv05r3g18t0oolpiv3dlaru9i.apps.googleusercontent.com`
+   - `GOOGLE_CLIENT_ID` → `869577008731-caerolmm4ch1gj1sprhmibkifljajll1.apps.googleusercontent.com`
    - Guarda.
 4. Vuelve al editor (`< >`), selecciona la función **`instalar`** arriba y presiona **Ejecutar** (una sola vez).
 5. **Implementar → Nueva implementación → Aplicación web** (*Ejecutar como: Yo* · *Quién tiene acceso: Cualquier persona*) → **copia la URL `/exec`**.
@@ -78,7 +78,7 @@ Solo requiere **1 archivo**:
    - `TRAY_REGISTROS_SHEET_ID`
    - `TRAY_PLANES_SHEET_ID`
    - `TRAY_EVIDENCIAS_FOLDER_ID`
-   - `GOOGLE_CLIENT_ID` = `32573029246-77gl0qesv05r3g18t0oolpiv3dlaru9i.apps.googleusercontent.com`
+   - `GOOGLE_CLIENT_ID` = `869577008731-caerolmm4ch1gj1sprhmibkifljajll1.apps.googleusercontent.com`
    - `DOMINIO` = `andaliensur.cl`
 4. **Implementar → Nueva implementación → Aplicación web** (*Ejecutar como: Yo* · *Quién tiene acceso: Cualquier persona*) → **copia la URL `/exec`**.
 
