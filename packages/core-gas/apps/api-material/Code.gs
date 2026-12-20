@@ -23,6 +23,10 @@ function materialSs_() {
   return id ? SpreadsheetApp.openById(id) : SpreadsheetApp.getActiveSpreadsheet();
 }
 
+function buscarPorId_(ss, hoja, id) {
+  return leerTablaObjetos_(ss, hoja).filter(function (x) { return x.id === String(id); })[0] || null;
+}
+
 function instalarMaterial() {
   var ss = materialSs_();
   Object.keys(MATERIAL_TABLAS).forEach(function (k) {
@@ -61,15 +65,27 @@ function doPost(e) {
     }
 
     if (req.action === 'savePlan') {
+      if (user.role === 'lector') fail_('Su cuenta es de solo lectura.', 'FORBIDDEN');
       var p = req.plan || {};
-      p.email = user.email;
+      var previo = p.id ? buscarPorId_(ss, MATERIAL_HOJAS.planificaciones, p.id) : null;
+      var gestor = user.role === 'admin' || user.role === 'editor';
+      if (previo && !gestor && String(previo.email || '').toLowerCase() !== user.email) {
+        fail_('Solo puede modificar sus propias planificaciones.', 'FORBIDDEN');
+      }
+      p.email = previo ? previo.email : user.email; // la planificación conserva a su autor
       var res = upsertFilas_(ss, MATERIAL_HOJAS.planificaciones, MATERIAL_TABLAS.planificaciones, [p], user.email);
       return jsonOut_({ ok: true, data: res });
     }
 
     if (req.action === 'saveReubicacion') {
+      if (user.role === 'lector') fail_('Su cuenta es de solo lectura.', 'FORBIDDEN');
       var r = req.reubicacion || {};
-      r.estado = r.estado || 'pendiente';
+      var revisa = user.role === 'admin' || user.role === 'editor';
+      var rPrev = r.id ? buscarPorId_(ss, MATERIAL_HOJAS.reubicaciones, r.id) : null;
+      if (rPrev && !revisa && String(rPrev._por || '').toLowerCase() !== user.email) {
+        fail_('Solo puede modificar sus propias propuestas.', 'FORBIDDEN');
+      }
+      r.estado = revisa ? (r.estado || (rPrev && rPrev.estado) || 'pendiente') : 'pendiente'; // aprobar es de admin/editor
       var out = upsertFilas_(ss, MATERIAL_HOJAS.reubicaciones, MATERIAL_TABLAS.reubicaciones, [r], user.email);
       return jsonOut_({ ok: true, data: out });
     }

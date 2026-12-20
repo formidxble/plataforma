@@ -12,7 +12,7 @@
 
 var MAESTRA_TABLAS = {
   variables: ['clave', 'valor', '_rev', '_del', '_por'],
-  permisos: ['email', 'func_id', 'rol_material', 'rol_gestion', 'rol_trayectoria', 'cursos_asignados', 'funciones_extra', 'activo', '_rev', '_del', '_por'],
+  permisos: ['email', 'func_id', 'rol_material', 'rol_gestion', 'rol_trayectoria', 'cursos_asignados', 'funciones_extra', 'activo', 'perfil_trayectoria_json', '_rev', '_del', '_por'],
   funcionarios: ['id', 'nombres', 'apellidos', 'estamento', 'departamento', 'cargo', 'horas_contrato', 'horas_lectivas', 'horas_no_lectivas', 'cumpleanos', 'email', 'cubre_ciclos', 'ciclo', '_rev', '_del', '_por'],
   cursos: ['id', 'orden', 'ciclo', 'jornada', 'sala_id', 'profesor_jefe_id', 'profesor_pie_id', 'equipo_pie_ids', '_rev', '_del', '_por'],
   estudiantes: ['id', 'rut', 'nombres', 'apellidos', 'curso_id', 'curso', 'estado', 'correo_apoderado', 'telefono_apoderado', '_rev', '_del', '_por']
@@ -54,11 +54,7 @@ function instalarMaestra() {
     asegurarHoja_(ss, MAESTRA_HOJAS[k], MAESTRA_TABLAS[k]);
   });
 
-  var shPerm = ss.getSheetByName(MAESTRA_HOJAS.permisos);
-  if (shPerm.getLastRow() < 2) {
-    var owner = Session.getEffectiveUser().getEmail().toLowerCase();
-    shPerm.appendRow([owner, 'F01', 'admin', 'admin', 'admin', '', 'acceso_total', 'SI', '1', '', 'instalar']);
-  }
+  if (ss.getSheetByName(MAESTRA_HOJAS.permisos).getLastRow() < 2) registrarAdmin_(ss, 'instalar');
 
   var props = PropertiesService.getScriptProperties();
   if (!props.getProperty('DOMINIO')) props.setProperty('DOMINIO', 'andaliensur.cl');
@@ -87,12 +83,31 @@ function asegurarHoja_(ss, nombre, cols) {
   return sh;
 }
 
+/** Deja a quien ejecuta el script como admin en las 3 apps, vinculado a SU ficha de la nómina (por correo). */
+function registrarAdmin_(ss, autor) {
+  var owner = String(Session.getEffectiveUser().getEmail() || '').trim().toLowerCase();
+  if (!owner) throw new Error('No se pudo identificar la cuenta que ejecuta el script.');
+  var ficha = leerTablaObjetos_(ss, MAESTRA_HOJAS.funcionarios).filter(function (f) {
+    return !f._del && String(f.email || '').trim().toLowerCase() === owner;
+  })[0];
+  conLock_(function () {
+    var t = abrirTabla_(ss, MAESTRA_HOJAS.permisos, MAESTRA_TABLAS.permisos, 'email');
+    ponerFila_(t, owner, {
+      func_id: ficha ? ficha.id : '', rol_material: 'admin', rol_gestion: 'admin', rol_trayectoria: 'admin',
+      cursos_asignados: '', funciones_extra: 'acceso_total', activo: 'SI', perfil_trayectoria_json: '', _rev: '1', _del: '', _por: autor
+    });
+    guardarTabla_(t);
+  });
+  invalidarCacheMaestra_();
+  return owner;
+}
+
 /**
  * Devuelve el mapa de permisos por correo, cacheado en CacheService para evitar leer Sheets en cada request.
  */
 function leerPermisosMapa_() {
   var cache = CacheService.getScriptCache();
-  var hit = cache.get('mch_permisos_v1');
+  var hit = cache.get('mch_permisos_v2');
   if (hit) {
     try { return JSON.parse(hit); } catch (e) { /* reconstruir */ }
   }
@@ -113,11 +128,14 @@ function leerPermisosMapa_() {
       assignedCourses: String(r.cursos_asignados || '').split(',').map(function (x) { return x.trim(); }).filter(Boolean),
       extraFunctions: String(r.funciones_extra || '').split(',').map(function (x) { return x.trim(); }).filter(Boolean)
     };
+    if (r.perfil_trayectoria_json) {
+      try { mapa[email].perfilTray = JSON.parse(r.perfil_trayectoria_json); } catch (e) { /* perfil dañado: se usa el rol */ }
+    }
   });
-  try { cache.put('mch_permisos_v1', JSON.stringify(mapa), MAESTRA_CACHE_TTL); } catch (e) { /* supera 100 KB */ }
+  try { cache.put('mch_permisos_v2', JSON.stringify(mapa), MAESTRA_CACHE_TTL); } catch (e) { /* supera 100 KB */ }
   return mapa;
 }
 
 function invalidarCacheMaestra_() {
-  CacheService.getScriptCache().removeAll(['mch_permisos_v1', 'mch_cursos_v1', 'mch_funcionarios_v1']);
+  CacheService.getScriptCache().removeAll(['mch_permisos_v2', 'mch_cursos_v1', 'mch_funcionarios_v1']);
 }

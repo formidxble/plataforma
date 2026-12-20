@@ -25,7 +25,11 @@ function verificarGoogleToken_(idToken) {
   var expectedAud = props.getProperty('GOOGLE_CLIENT_ID');
   var expectedDom = (props.getProperty('DOMINIO') || 'andaliensur.cl').toLowerCase();
 
-  if (expectedAud && info.aud !== expectedAud) fail_('Cliente OAuth no autorizado.', 'AUTH');
+  if (!expectedAud) fail_('Falta configurar GOOGLE_CLIENT_ID en Propiedades del Script.', 'CONFIG');
+  if (info.aud !== expectedAud) fail_('Cliente OAuth no autorizado.', 'AUTH');
+  if (info.iss !== 'accounts.google.com' && info.iss !== 'https://accounts.google.com') fail_('Emisor del token no válido.', 'AUTH');
+  var restante = Number(info.exp) - Math.floor(Date.now() / 1000);
+  if (!(restante > 0)) fail_('Token de Google inválido o expirado.', 'AUTH');
   if (String(info.email_verified) !== 'true') fail_('Correo no verificado.', 'AUTH');
 
   var email = String(info.email || '').trim().toLowerCase();
@@ -34,7 +38,7 @@ function verificarGoogleToken_(idToken) {
   }
 
   var userInfo = { email: email, name: String(info.name || email.split('@')[0]), picture: String(info.picture || '') };
-  cache.put(key, JSON.stringify(userInfo), 1200); // 20 min
+  cache.put(key, JSON.stringify(userInfo), Math.max(1, Math.min(1200, restante))); // máx. 20 min y nunca más que el token
   return userInfo;
 }
 

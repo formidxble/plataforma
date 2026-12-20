@@ -17,10 +17,10 @@ var GESTION_BD_ACTUAL_ID = '18G7XKc5rfJYTVpZD4AOObVcXYrkpp-P_UabbJlSv1AE'; // Ge
 
 var ESQUEMA_MAESTRA = {
   '00_Variables': ['clave', 'valor', '_rev', '_del', '_por'],
-  '00_Permisos': ['email', 'func_id', 'rol_material', 'rol_gestion', 'rol_trayectoria', 'cursos_asignados', 'funciones_extra', 'activo', '_rev', '_del', '_por'],
+  '00_Permisos': ['email', 'func_id', 'rol_material', 'rol_gestion', 'rol_trayectoria', 'cursos_asignados', 'funciones_extra', 'activo', 'perfil_trayectoria_json', '_rev', '_del', '_por'],
   '04_Funcionarios': ['id', 'nombres', 'apellidos', 'estamento', 'departamento', 'cargo', 'horas_contrato', 'horas_lectivas', 'horas_no_lectivas', 'cumpleanos', 'email', 'cubre_ciclos', 'ciclo', '_rev', '_del', '_por'],
   '06_Cursos': ['id', 'orden', 'ciclo', 'jornada', 'sala_id', 'profesor_jefe_id', 'profesor_pie_id', 'equipo_pie_ids', '_rev', '_del', '_por'],
-  '00_Estudiantes': ['id', 'rut', 'nombres', 'apellidos', 'curso_id', 'curso', 'estado', 'correo_apoderado', 'telefono_apoderado', 'datos_extra_json', '_rev', '_del', '_por']
+  '00_Estudiantes': ['id', 'rut', 'nombres', 'apellidos', 'curso_id', 'curso', 'estado', 'correo_apoderado', 'telefono_apoderado', '_rev', '_del', '_por']
 };
 
 var ESQUEMA_MATERIAL = {
@@ -45,6 +45,8 @@ var ESQUEMA_GESTION = {
 };
 
 var ESQUEMA_TRAYECTORIA_REGISTROS = {
+  'fichas': ['id', 'updatedAt', 'datos_json'],
+  'variables': ['id', 'updatedAt', 'datos_json'],
   'interventions': ['id', 'studentId', 'course', 'date', 'type', 'isPrivate', 'professionalId', 'updatedAt', 'datos_json'],
   'nursings': ['id', 'studentId', 'course', 'date', 'updatedAt', 'datos_json'],
   'observations': ['id', 'studentId', 'course', 'date', 'updatedAt', 'datos_json'],
@@ -81,7 +83,8 @@ function instalarPlataformaCompleta() {
   var owner = Session.getEffectiveUser().getEmail().toLowerCase();
   var shPerm = ssMaestra.getSheetByName('00_Permisos');
   if (shPerm.getLastRow() < 2) {
-    shPerm.appendRow([owner, 'F01', 'admin', 'admin', 'admin', '', 'acceso_total', 'SI', '1', '', 'instalar']);
+    // func_id queda vacío: los backends vinculan la ficha por el correo de la nómina
+    shPerm.appendRow([owner, '', 'admin', 'admin', 'admin', '', 'acceso_total', 'SI', '', '1', '', 'instalar']);
   }
 
   // Guardar todos los IDs generados en 00_Variables de Base_Maestra

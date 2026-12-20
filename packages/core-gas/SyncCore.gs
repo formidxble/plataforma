@@ -40,54 +40,134 @@ function siguienteRev_() {
   return next;
 }
 
+var _LOCK_DEPTH = 0;
+/** Lock del script; si la misma ejecución ya lo tiene, no lo vuelve a pedir ni lo suelta antes de tiempo. */
 function conLock_(fn) {
+  if (_LOCK_DEPTH > 0) return fn();
   var lock = LockService.getScriptLock();
   lock.waitLock(20000);
+  _LOCK_DEPTH++;
   try {
-    return fn();
+    var res = fn();
+    SpreadsheetApp.flush(); // los cambios quedan escritos antes de soltar el lock
+    return res;
   } finally {
+    _LOCK_DEPTH--;
     lock.releaseLock();
   }
 }
 
+/** Texto de celda: evita que Sheets interprete un valor del usuario como fórmula. */
+function celda_(v) {
+  var s = v === undefined || v === null ? '' : String(v);
+  return /^[=+@]/.test(s) ? "'" + s : s;
+}
+
+/** Abre una pestaña completa en memoria, indexada por `clave`. Usar siempre dentro de conLock_ si se va a escribir. */
+function abrirTabla_(ss, nombreHoja, cols, clave) {
+  var sh = asegurarHoja_(ss, nombreHoja, cols);
+  var vals = sh.getDataRange().getDisplayValues();
+  var t = { sh: sh, head: vals[0].slice(), filas: vals.slice(1), idx: {}, clave: clave, cambiadas: {}, base: vals.length - 1 };
+  var ic = t.head.indexOf(clave);
+  t.filas.forEach(function (f, i) { if (f[ic]) t.idx[normClave_(f[ic], clave)] = i; });
+  return t;
+}
+
+function normClave_(v, clave) {
+  var s = String(v).trim();
+  return clave === 'email' ? s.toLowerCase() : s;
+}
+
+function filaObjeto_(t, valorClave) {
+  var i = t.idx[normClave_(valorClave, t.clave)];
+  if (i === undefined) return null;
+  var o = {};
+  t.head.forEach(function (h, c) { if (h) o[h] = t.filas[i][c] || ''; });
+  return o;
+}
+
+/** Cambia solo las columnas presentes en `cambios`; las demás celdas de la fila se conservan. */
+function ponerFila_(t, valorClave, cambios) {
+  var k = normClave_(valorClave, t.clave);
+  var i = t.idx[k];
+  if (i === undefined) {
+    i = t.filas.length;
+    t.idx[k] = i;
+    t.filas.push(t.head.map(function () { return ''; }));
+    t.filas[i][t.head.indexOf(t.clave)] = String(valorClave);
+  }
+  Object.keys(cambios).forEach(function (c) {
+    if (cambios[c] === undefined) return;
+    var ic = t.head.indexOf(c);
+    if (ic < 0) {
+      ic = t.head.length;
+      t.head.push(c);
+      t.headNueva = true;
+    }
+    t.filas[i][ic] = cambios[c] === null ? '' : String(cambios[c]);
+  });
+  t.cambiadas[i] = true;
+}
+
+function guardarTabla_(t) {
+  var idxs = Object.keys(t.cambiadas).map(Number).sort(function (a, b) { return a - b; });
+  if (!idxs.length) return 0;
+  var n = t.head.length;
+  if (t.sh.getMaxColumns() < n) t.sh.insertColumnsAfter(t.sh.getMaxColumns(), n - t.sh.getMaxColumns());
+  if (t.sh.getMaxRows() < t.filas.length + 1) t.sh.insertRowsAfter(t.sh.getMaxRows(), t.filas.length + 1 - t.sh.getMaxRows());
+  if (t.headNueva) t.sh.getRange(1, 1, 1, n).setValues([t.head]).setFontWeight('bold');
+  // Las filas contiguas se escriben juntas
+  for (var a = 0; a < idxs.length;) {
+    var b = a;
+    while (b + 1 < idxs.length && idxs[b + 1] === idxs[b] + 1) b++;
+    var bloque = idxs.slice(a, b + 1).map(function (i) {
+      return t.head.map(function (_, c) { return celda_(t.filas[i][c]); });
+    });
+    t.sh.getRange(idxs[a] + 2, 1, bloque.length, n).setNumberFormat('@').setValues(bloque);
+    a = b + 1;
+  }
+  t.cambiadas = {};
+  t.headNueva = false;
+  return idxs.length;
+}
+
 /**
- * Inserta o actualiza múltiples filas en una pestaña con una sola lectura del índice de IDs.
+ * Un JSON puede superar el máximo de una celda (50.000 caracteres): se reparte en base, base_2, base_3…
+ * Las continuaciones parten con "~" para que nunca se lean como fórmula.
  */
+var JSON_CELDA = 45000;
+function partirJson_(base, doc, headActual) {
+  var txt = JSON.stringify(doc), out = {}, n = 0;
+  for (var i = 0; i < txt.length; i += JSON_CELDA) {
+    n++;
+    out[n === 1 ? base : base + '_' + n] = (n === 1 ? '' : '~') + txt.slice(i, i + JSON_CELDA);
+  }
+  // Limpia continuaciones de una versión anterior más larga
+  headActual.forEach(function (h) {
+    if (h.indexOf(base + '_') === 0 && out[h] === undefined) out[h] = '';
+  });
+  return out;
+}
+function unirJson_(base, obj) {
+  var txt = obj[base] || '';
+  if (!txt) return null;
+  for (var n = 2; obj[base + '_' + n]; n++) txt += String(obj[base + '_' + n]).slice(1);
+  try { return JSON.parse(txt); } catch (e) { return null; }
+}
+
+/** Inserta o actualiza filas por id. Solo toca las columnas que trae cada registro. */
 function upsertFilas_(ss, nombreHoja, cols, registros, autorEmail) {
   if (!registros || !registros.length) return { rev: Number(PropertiesService.getScriptProperties().getProperty('REV')) || 1, count: 0 };
   return conLock_(function () {
-    var sh = asegurarHoja_(ss, nombreHoja, cols);
+    var t = abrirTabla_(ss, nombreHoja, cols, 'id');
     var rev = siguienteRev_();
-    var last = sh.getLastRow();
-    var head = sh.getRange(1, 1, 1, sh.getLastColumn()).getDisplayValues()[0];
-    var idIndex = {};
-    if (last >= 2) {
-      sh.getRange(2, 1, last - 1, 1).getDisplayValues().forEach(function (v, i) {
-        if (v[0]) idIndex[String(v[0])] = i + 2;
-      });
-    }
-
-    var appends = [];
     registros.forEach(function (rec) {
       var id = String(rec.id || Utilities.getUuid().slice(0, 12));
-      var fila = head.map(function (col) {
-        if (col === 'id') return id;
-        if (col === '_rev') return String(rev);
-        if (col === '_por') return autorEmail;
-        if (col === '_del') return rec._del ? 'SI' : '';
-        return rec[col] !== undefined && rec[col] !== null ? String(rec[col]) : '';
-      });
-      if (idIndex[id]) {
-        sh.getRange(idIndex[id], 1, 1, fila.length).setNumberFormat('@').setValues([fila]);
-      } else {
-        appends.push(fila);
-        idIndex[id] = -1;
-      }
+      var cambios = { _rev: rev, _por: autorEmail, _del: rec._del ? 'SI' : '' };
+      cols.forEach(function (c) { if (c !== 'id' && c.charAt(0) !== '_' && rec[c] !== undefined) cambios[c] = rec[c]; });
+      ponerFila_(t, id, cambios);
     });
-
-    if (appends.length) {
-      sh.getRange(sh.getLastRow() + 1, 1, appends.length, head.length).setNumberFormat('@').setValues(appends);
-    }
+    guardarTabla_(t);
     return { rev: rev, count: registros.length };
   });
 }

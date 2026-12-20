@@ -342,6 +342,23 @@ function ssDeTabla_(ssLocal, t) {
   return _MAESTRA_SS_CACHE;
 }
 
+/**
+ * ¿Cambió la nómina o los cursos en Base_Maestra (a mano o desde otra app)? Se revisa como máximo cada 2 minutos,
+ * comparando solo esas dos pestañas: los cambios de estudiantes no obligan a recargar Gestión.
+ */
+function cambioMaestra_(props) {
+  var mid = props.getProperty('MAESTRA_SHEET_ID'), cache = CacheService.getScriptCache();
+  if (!mid || cache.get('huella_ok')) return false;
+  try {
+    var mss = _MAESTRA_SS_CACHE || (_MAESTRA_SS_CACHE = SpreadsheetApp.openById(mid));
+    var txt = Object.keys(MAESTRA_TABLAS_GESTION).map(function (t) { var sh = mss.getSheetByName(HOJAS[t]); return sh ? JSON.stringify(sh.getDataRange().getDisplayValues()) : ''; }).join('|');
+    var huella = Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, txt, Utilities.Charset.UTF_8)), previa = props.getProperty('HUELLA_MAESTRA');
+    cache.put('huella_ok', '1', 120);
+    if (huella !== previa) props.setProperty('HUELLA_MAESTRA', huella);
+    return !!previa && huella !== previa;
+  } catch (e) { console.error('cambioMaestra_', e); return false; }
+}
+
 var LEGACY_READ = { funcionarios: ['nombre', 'jefatura'], espacios: ['encargado'], cursos: ['profesor_jefe', 'equipo_pie'], matriz: ['participantes'], proyectos: ['responsable'], tareas: ['responsable'] };
 function sincronizar_(ops, since, u) {
   var props = PropertiesService.getScriptProperties();
@@ -350,6 +367,7 @@ function sincronizar_(ops, since, u) {
     try { completarManuales_(ss, Number(props.getProperty('REV')) || 0); } catch (e) { console.error('completarManuales_: ' + e); }
     props.setProperties({ EXTERNO: String((Number(props.getProperty('EXTERNO')) || 0) + 1), ULTIMA: String(Date.now()) });
   }
+  if (cambioMaestra_(props)) props.setProperty('EXTERNO', String((Number(props.getProperty('EXTERNO')) || 0) + 1));
   var all = props.getProperties();
   var rev = Number(all.REV) || 0, desde = since > 0 ? since : -1; // descarga completa: incluye filas escritas a mano (sin _rev)
   var porTabla = {};
@@ -471,6 +489,7 @@ function sincronizar_(ops, since, u) {
       return { ok: false, code: 500, verified: false, error: 'La Hoja de Google no confirmó el guardado de ' + fallidas.length + ' cambio(s). Se reintentará automáticamente.' };
     }
     nuevas.REV = String(rev); nuevas.ULTIMA = String(Date.now()); props.setProperties(nuevas);
+    if (porTabla.funcionarios || porTabla.cursos) { props.deleteProperty('HUELLA_MAESTRA'); CacheService.getScriptCache().remove('huella_ok'); } // cambio propio: no es una edición externa
   }
   return { ok: true, rev: rev, verified: true, ack: ops.length ? ack : [], externo: Number(all.EXTERNO) || 0, respaldo: Number(all.RESPALDO) || 0, role: u.role, email: u.email, yo: u.func_id || '', changes: changes };
 }
@@ -511,7 +530,7 @@ function autenticar_(token) {
 function usuarioDe_(email) {
   var cache = CacheService.getScriptCache(), k = 'usr_' + email, c = cache.get(k);
   if (c != null) return JSON.parse(c);
-  var ss = SpreadsheetApp.getActiveSpreadsheet(), r = '', fid = '';
+  var ss = SpreadsheetApp.getActiveSpreadsheet(), r = '', fid = '', fidMaestra = '', bloqueado = false;
   // 1) Si existe Base_Maestra con 00_Permisos, priorizar el rol de Gestión definido ahí
   var mid = PropertiesService.getScriptProperties().getProperty('MAESTRA_SHEET_ID');
   if (mid) {
@@ -521,16 +540,17 @@ function usuarioDe_(email) {
       if (sp && sp.getLastRow() > 1) {
         var pv = sp.getDataRange().getDisplayValues(), ph = pv[0], iep = ph.indexOf('email'), irg = ph.indexOf('rol_gestion'), ifp = ph.indexOf('func_id'), iap = ph.indexOf('activo');
         for (var pi = 1; pi < pv.length; pi++) {
-          if (iap >= 0 && String(pv[pi][iap]).toUpperCase() === 'NO') continue;
           if (iep >= 0 && String(pv[pi][iep]).trim().toLowerCase() === email) {
             r = irg >= 0 ? String(pv[pi][irg]).trim().toLowerCase() : '';
-            fid = ifp >= 0 ? String(pv[pi][ifp]).trim() : '';
+            fidMaestra = ifp >= 0 ? String(pv[pi][ifp]).trim() : '';
+            if ((iap >= 0 && String(pv[pi][iap]).trim().toUpperCase() === 'NO') || r === 'sin_acceso') bloqueado = true;
             break;
           }
         }
       }
     } catch (e) { /* fallback a usuarios local */ }
   }
+  if (bloqueado) { var no = { role: '', func_id: '' }; cache.put(k, JSON.stringify(no), 120); return no; } // acceso retirado explícitamente
   var shU = ss.getSheetByName('usuarios');
   if (!r && shU) {
     var vals = shU.getDataRange().getDisplayValues(), h = vals[0], ic = h.indexOf('func_id');
@@ -543,7 +563,8 @@ function usuarioDe_(email) {
     var fv = sf.getDataRange().getDisplayValues(), fh = fv[0], ie = fh.indexOf('email'), ii = fh.indexOf('id'), id = fh.indexOf('_del');
     if (ie >= 0) for (var n = 1; n < fv.length; n++) if (!(id >= 0 && fv[n][id]) && String(fv[n][ie]).trim().toLowerCase() === email) { fid = fv[n][ii]; if (!r) r = 'docente'; break; }
   }
-  var o = { role: r, func_id: fid };
+  // La ficha se vincula por el correo de la nómina; el func_id escrito en 00_Permisos solo se usa si el correo no está en ella.
+  var o = { role: r, func_id: fid || fidMaestra };
   cache.put(k, JSON.stringify(o), 120);
   return o;
 }

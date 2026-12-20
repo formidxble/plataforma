@@ -1,12 +1,15 @@
 #!/usr/bin/env node
 /**
- * Empaqueta y despliega automáticamente los 3 proyectos de Google Apps Script
- * (api-material, api-gestion, api-trayectoria) usando @google/clasp sin cambiar las URLs /exec.
+ * Empaqueta y sube los 3 proyectos de Google Apps Script con @google/clasp.
  *
- * Uso:
- *   node scripts/deploy-gas.mjs build                    # Solo arma los 3 paquetes en packages/core-gas/.build/
- *   node scripts/deploy-gas.mjs deploy                   # Sube y publica nueva versión en los 3 Apps Script
- *   node scripts/deploy-gas.mjs deploy api-trayectoria   # Sube y publica solo uno
+ *   node scripts/deploy-gas.mjs build [api]   Arma los paquetes en packages/core-gas/.build/
+ *   node scripts/deploy-gas.mjs push  [api]   Respalda el código remoto y sube el nuevo. NO cambia lo publicado en /exec
+ *   node scripts/deploy-gas.mjs deploy [api] --cuenta-institucional
+ *                                             Además publica la versión en la misma URL /exec
+ *
+ * "deploy" exige la marca --cuenta-institucional porque la app web se ejecuta como quien la publica: hacerlo desde una
+ * cuenta personal dejaría los datos de estudiantes funcionando bajo esa cuenta. Con una cuenta personal: "push" y
+ * luego Implementar > Administrar implementaciones > lápiz > Nueva versión desde la cuenta @andaliensur.cl.
  */
 
 import fs from "node:fs";
@@ -51,14 +54,40 @@ function buildBundle(name) {
 }
 
 function runClasp(args, cwd) {
-  execFileSync("npx", ["--yes", "@google/clasp", ...args], {
+  execFileSync("npx", ["--yes", "@google/clasp@3.4.1", ...args], {
     cwd,
     stdio: "inherit",
   });
 }
 
+// Archivos .gs/.js que este repositorio reemplaza. Cualquier otro archivo remoto detiene la subida.
+const CONOCIDOS = new Set(["Code", "Código", "Codigo", "BaseMaestra", "AuthCore", "SyncCore"].map((n) => n.normalize("NFC")));
+
+/** Descarga lo que hay hoy en Apps Script, lo guarda como respaldo y conserva sus .html y su manifiesto. */
+function respaldarRemoto(name, scriptId, dir, stamp) {
+  const bak = path.join(GAS_DIR, ".respaldo", name, stamp.replace(/[: ]/g, "-"));
+  fs.mkdirSync(bak, { recursive: true });
+  fs.writeFileSync(path.join(bak, ".clasp.json"), JSON.stringify({ scriptId, rootDir: "." }, null, 2));
+  runClasp(["pull"], bak);
+  const remotos = fs.readdirSync(bak, { recursive: true }).map(String).filter((f) => f !== ".clasp.json" && fs.statSync(path.join(bak, f)).isFile());
+  if (!remotos.includes("appsscript.json")) throw new Error(`No se pudo leer el proyecto remoto de ${name}; no se subió nada.`);
+  const ajenos = remotos.filter((f) => /\.(gs|js)$/.test(f) && !CONOCIDOS.has(f.replace(/\.(gs|js)$/, "").normalize("NFC")));
+  if (ajenos.length) throw new Error(`${name} tiene archivos que no están en el repositorio: ${ajenos.join(", ")}. No se subió nada; respaldo en ${bak}`);
+  for (const f of remotos.filter((x) => x.endsWith(".html") || x === "appsscript.json")) {
+    fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true });
+    fs.copyFileSync(path.join(bak, f), path.join(dir, f));
+  }
+  console.log(`✓ Respaldo del código remoto: ${path.relative(ROOT, bak)} (${remotos.length} archivos)`);
+}
+
 function main() {
-  const [mode = "build", only] = process.argv.slice(2);
+  const args = process.argv.slice(2);
+  const institucional = args.includes("--cuenta-institucional");
+  const [mode = "build", only] = args.filter((a) => !a.startsWith("--"));
+  if (!["build", "push", "deploy"].includes(mode)) throw new Error(`Modo desconocido "${mode}". Usa "build", "push" o "deploy".`);
+  if (mode === "deploy" && !institucional) {
+    throw new Error('Para publicar agrega --cuenta-institucional (solo si clasp está conectado con @andaliensur.cl). Con una cuenta personal usa "push".');
+  }
   const names = only ? [only] : Object.keys(SPECS);
 
   const builtDirs = {};
@@ -67,16 +96,13 @@ function main() {
   }
 
   if (mode === "build") return;
-  if (mode !== "deploy") {
-    throw new Error(`Modo desconocido "${mode}". Usa "build" o "deploy".`);
-  }
 
   if (!fs.existsSync(TARGETS_LOCAL)) {
     fs.copyFileSync(TARGETS_EXAMPLE, TARGETS_LOCAL);
     console.error(
       `\nSe creó ${path.relative(ROOT, TARGETS_LOCAL)}.\n` +
         `Completa los "scriptId" de cada Apps Script (Configuración del proyecto → ID de secuencia de comandos)\n` +
-        `y vuelve a ejecutar: npm run gas:deploy\n`
+        `y vuelve a ejecutar el comando.\n`
     );
     process.exit(1);
   }
@@ -84,10 +110,12 @@ function main() {
   const targets = JSON.parse(fs.readFileSync(TARGETS_LOCAL, "utf8"));
   const stamp = new Date().toISOString().slice(0, 16).replace("T", " ");
 
+  let omitidos = 0;
   for (const name of names) {
     const t = targets[name];
     if (!t || !t.scriptId || t.scriptId.startsWith("PEGA_AQUI")) {
       console.log(`↷ Omitiendo ${name} (falta scriptId en .gas-targets.local.json)`);
+      omitidos++;
       continue;
     }
     const dir = builtDirs[name];
@@ -95,8 +123,14 @@ function main() {
       path.join(dir, ".clasp.json"),
       JSON.stringify({ scriptId: t.scriptId, rootDir: "." }, null, 2)
     );
-    console.log(`\n→ Subiendo ${name} (${t.scriptId})...`);
+    console.log(`\n→ Respaldando ${name}...`);
+    respaldarRemoto(name, t.scriptId, dir, stamp);
+    console.log(`→ Subiendo ${name} (${t.scriptId})...`);
     runClasp(["push", "--force"], dir);
+    if (mode === "push") {
+      console.log(`✓ ${name}: código subido. Falta publicar la nueva versión desde la cuenta @andaliensur.cl.`);
+      continue;
+    }
     if (t.deploymentId) {
       console.log(`→ Actualizando implementación fija ${t.deploymentId} (misma URL /exec)...`);
       runClasp(["deploy", "-i", t.deploymentId, "-d", `Deploy automático ${stamp}`], dir);
@@ -106,6 +140,12 @@ function main() {
     }
     console.log(`✓ ${name} actualizado.`);
   }
+  if (omitidos) process.exitCode = 1;
 }
 
-main();
+try {
+  main();
+} catch (e) {
+  console.error(`✗ ${e.message}`);
+  process.exit(1);
+}

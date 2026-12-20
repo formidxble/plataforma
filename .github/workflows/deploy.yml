@@ -35,6 +35,7 @@ jobs:
       - name: Verificar tipos y compilar plataforma
         run: |
           npm run typecheck
+          npm run test:gas
           npm run build:all
       - name: Verificar artefactos generados
         run: |

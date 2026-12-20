@@ -1,0 +1,209 @@
+// Pruebas de los backends de Apps Script con Sheets, caché y Google simulados. Datos ficticios.
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import vm from "node:vm";
+import { createHash, randomUUID } from "node:crypto";
+
+const GAS = new URL("../packages/core-gas/", import.meta.url);
+const leer = (f) => fs.readFileSync(new URL(f, GAS), "utf8");
+
+class Hoja {
+  constructor(filas = []) { this.v = filas.map((f) => f.map(String)); }
+  getLastRow() { let n = this.v.length; while (n && this.v[n - 1].every((x) => !x)) n--; return n; }
+  getLastColumn() { return Math.max(0, ...this.v.map((f) => f.length)); }
+  getMaxRows() { return Math.max(1000, this.v.length); }
+  getMaxColumns() { return Math.max(26, this.getLastColumn()); }
+  insertColumnsAfter() {} insertRowsAfter() {} setFrozenRows() {}
+  deleteRow(r) { this.v.splice(r - 1, 1); }
+  appendRow(f) { this.v.push(f.map(String)); }
+  getDataRange() { return this.getRange(1, 1, Math.max(1, this.getLastRow()), Math.max(1, this.getLastColumn())); }
+  getRange(r, c, h = 1, w = 1) {
+    const s = this;
+    const g = {
+      getDisplayValues: () => Array.from({ length: h }, (_, i) => Array.from({ length: w }, (_, j) => String(s.v[r - 1 + i]?.[c - 1 + j] ?? "").replace(/^'/, ""))),
+      setValues(vals) {
+        assert.equal(vals.length, h); vals.forEach((f) => assert.equal(f.length, w));
+        vals.forEach((f, i) => f.forEach((x, j) => {
+          assert.ok(String(x).length <= 50000, "celda sobre el máximo de Sheets");
+          assert.ok(!/^[=+@]/.test(String(x)), "valor interpretable como fórmula: " + String(x).slice(0, 20));
+          while (s.v.length < r + i) s.v.push([]);
+          while (s.v[r - 1 + i].length < c + j) s.v[r - 1 + i].push("");
+          s.v[r - 1 + i][c - 1 + j] = String(x);
+        }));
+        return g;
+      },
+      setNumberFormat: () => g, setFontWeight: () => g,
+    };
+    return g;
+  }
+}
+class Libro {
+  constructor(id, hojas) { this.id = id; this.h = Object.fromEntries(Object.entries(hojas).map(([k, f]) => [k, new Hoja(f)])); }
+  getId() { return this.id; }
+  getSheetByName(n) { return this.h[n] || null; }
+  insertSheet(n) { return (this.h[n] = new Hoja()); }
+}
+
+function montar(api) {
+  const libros = {
+    M: new Libro("M", {
+      "04_Funcionarios": [["id", "nombres", "apellidos", "cargo", "email", "_rev", "_del", "_por"],
+        ["F01", "Persona", "Uno", "Fonoaudióloga", "uno@andaliensur.cl", "1", "", ""],
+        ["F02", "Dueña", "Dos", "UTP", "admin@andaliensur.cl", "1", "", ""],
+        ["F03", "Profe", "Tres", "Docente", "tres@andaliensur.cl", "1", "", ""],
+        ["F04", "Sin", "Cursos", "Docente", "cuatro@andaliensur.cl", "1", "", ""]],
+      "06_Cursos": [["id", "orden", "ciclo", "profesor_jefe_id", "profesor_pie_id", "equipo_pie_ids", "_rev", "_del", "_por"],
+        ["1° BÁSICO A", "1", "", "F03", "", "F01", "1", "", ""], ["PRE KINDER A", "2", "", "", "", "F01", "1", "", ""], ["2° BÁSICO A", "3", "", "", "", "", "1", "", ""]],
+      "00_Permisos": [["email", "func_id", "rol_material", "rol_gestion", "rol_trayectoria", "cursos_asignados", "funciones_extra", "activo", "_rev", "_del", "_por"],
+        ["admin@andaliensur.cl", "F01", "admin", "admin", "admin", "", "acceso_total", "SI", "1", "", ""]],
+      "00_Estudiantes": [["id", "rut", "nombres", "apellidos", "curso_id", "curso", "estado", "correo_apoderado", "telefono_apoderado", "_rev", "_del", "_por"]],
+    }),
+    R: new Libro("R", { interventions: [["id", "studentId", "course", "date", "type", "isPrivate", "professionalId", "updatedAt", "datos_json"]] }),
+    P: new Libro("P", {}),
+    MAT: new Libro("MAT", {}),
+  };
+  const cache = new Map();
+  const props = { MAESTRA_SHEET_ID: "M", TRAY_REGISTROS_SHEET_ID: "R", TRAY_PLANES_SHEET_ID: "P", MATERIAL_SHEET_ID: "MAT", GOOGLE_CLIENT_ID: "cid", DOMINIO: "andaliensur.cl" };
+  const token = { aud: "cid", iss: "https://accounts.google.com" };
+  let tomado = false;
+  const ctx = vm.createContext({
+    console: { log() {}, error() {} },
+    SpreadsheetApp: { openById: (id) => libros[id], getActiveSpreadsheet: () => libros.M, flush() {} },
+    PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => props[k] ?? null, setProperty: (k, v) => { props[k] = v; }, deleteProperty: (k) => { delete props[k]; } }) },
+    CacheService: { getScriptCache: () => ({ get: (k) => cache.get(k) ?? null, put: (k, v) => { cache.set(k, v); }, remove: (k) => cache.delete(k), removeAll: (l) => l.forEach((k) => cache.delete(k)) }) },
+    LockService: { getScriptLock: () => ({ waitLock() { assert.equal(tomado, false, "lock anidado"); tomado = true; }, releaseLock() { tomado = false; } }) },
+    Session: { getEffectiveUser: () => ({ getEmail: () => "admin@andaliensur.cl" }) },
+    Utilities: { getUuid: randomUUID, DigestAlgorithm: { SHA_256: 1 }, Charset: { UTF_8: 1 }, computeDigest: (_, s) => createHash("sha256").update(s).digest(), base64EncodeWebSafe: (b) => b.toString("base64url"), base64Encode: (b) => b.toString("base64"), formatDate: () => "2026-12-20T10:00:00" },
+    UrlFetchApp: { fetch: (u) => { const email = decodeURIComponent(u.split("id_token=")[1]); return { getResponseCode: () => 200, getContentText: () => JSON.stringify({ email, email_verified: "true", exp: Math.floor(Date.now() / 1000) + 3000, ...token }) }; } },
+    ContentService: { createTextOutput: (s) => ({ setMimeType: () => s }), MimeType: { JSON: 1 } },
+    Logger: { log() {} },
+  });
+  ["BaseMaestra.gs", "AuthCore.gs", "SyncCore.gs", `apps/${api}/Code.gs`].forEach((f) => vm.runInContext(leer(f), ctx, { filename: f }));
+  const llamar = (email, action, p = {}) => JSON.parse(ctx.doPost({ postData: { contents: JSON.stringify({ action, idToken: email && email + "@andaliensur.cl", ...p }) } }));
+  const bien = (...a) => { const r = llamar(...a); assert.equal(r.ok, true, r.error); return r.data; };
+  const mal = (code, ...a) => { const r = llamar(...a); assert.equal(r.ok, false, "debió rechazarse"); assert.equal(r.code, code, r.error); return r; };
+  return { libros, ctx, cache, props, token, bien, mal };
+}
+
+function conEstudiantes() {
+  const e = montar("api-trayectoria");
+  e.bien("admin", "batch", { ops: [
+    { col: "students", id: "s1", data: { id: "s1", name: "Alumno Ficticio Uno", curso: "1° Básico A", rut: "1-9", contacto: { email: "a@b.cl", telefono: "1" }, pie: { diagnostico: "x" } } },
+    { col: "students", id: "s2", data: { id: "s2", name: "Alumno Ficticio Dos", curso: "2° Básico A" } }] });
+  return e;
+}
+
+test("bootstrap no entrega la nómina sin sesión", () => {
+  const e = montar("api-trayectoria");
+  assert.deepEqual(e.bien("", "bootstrap").users, []);
+  e.mal("AUTH", "", "getAll");
+});
+
+test("el token debe ser de este cliente y la configuración es obligatoria", () => {
+  const e = montar("api-trayectoria");
+  e.token.aud = "otro"; e.mal("AUTH", "admin", "me");
+  e.token.aud = "cid"; delete e.props.GOOGLE_CLIENT_ID; e.mal("CONFIG", "admin", "me");
+});
+
+test("un cambio parcial conserva el resto de la ficha", () => {
+  const e = conEstudiantes();
+  e.bien("admin", "save", { col: "students", id: "s1", merge: true, data: { id: "s1", atrasos: 2 } });
+  const s = e.bien("admin", "getAll").students.find((x) => x.id === "s1");
+  assert.equal(s.name, "Alumno Ficticio Uno"); assert.equal(s.atrasos, 2); assert.equal(s.curso, "1° Básico A");
+  assert.equal(s.rut, "1-9"); assert.equal(s.contacto.email, "a@b.cl"); assert.equal(s.pie.diagnostico, "x");
+});
+
+test("los datos sensibles no se guardan en Base_Maestra", () => {
+  const e = conEstudiantes();
+  assert.ok(!JSON.stringify(e.libros.M.h["00_Estudiantes"].v).includes("diagnostico"));
+});
+
+test("cada docente ve solo los cursos donde figura en 06_Cursos", () => {
+  const e = conEstudiantes();
+  assert.deepEqual(e.bien("tres", "getAll").students.map((s) => s.id), ["s1"]);
+  assert.deepEqual(e.bien("cuatro", "getAll").students, []);
+  assert.deepEqual(e.bien("uno", "me").user.assignedCourses, ["1° Básico A", "Pre -Kínder"]);
+  e.mal("FORBIDDEN", "tres", "getStudentDetail", { studentId: "s2" });
+});
+
+test("escritura limitada por rol y curso, y un lote inválido no guarda nada", () => {
+  const e = conEstudiantes();
+  e.mal("FORBIDDEN", "tres", "save", { col: "interventions", id: "i2", data: { id: "i2", studentId: "s2" } });
+  e.mal("FORBIDDEN", "tres", "save", { col: "users", id: "F03", merge: true, data: { id: "F03", functions: ["acceso_total"] } });
+  e.mal("FORBIDDEN", "tres", "save", { col: "students", id: "s1", merge: true, data: { id: "s1", curso: "2° Básico A" } });
+  e.mal("FORBIDDEN", "tres", "save", { col: "variables", id: "main", data: { appName: "x" } });
+  e.mal("FORBIDDEN", "tres", "remove", { col: "students", id: "s1" });
+  e.mal("FORBIDDEN", "tres", "batch", { ops: [{ col: "interventions", id: "ok", data: { id: "ok", studentId: "s1" } }, { col: "interventions", id: "no", data: { id: "no", studentId: "s2" } }] });
+  e.mal("INVALID_COL", "admin", "save", { col: "fichas", id: "s1", data: {} });
+  assert.deepEqual(e.bien("admin", "getAll").interventions, []);
+});
+
+test("protocolos confidenciales: se ve el registro sin contenido y no se puede sobrescribir ni borrar", () => {
+  const e = conEstudiantes();
+  e.bien("admin", "save", { col: "interventions", id: "7", data: { id: 7, studentId: "s1", type: "Activación de Protocolo", background: "SECRETO", professionalId: "F02" } });
+  const it = e.bien("tres", "getAll").interventions[0];
+  assert.equal(it.restricted, true); assert.equal(it.background, "");
+  e.mal("FORBIDDEN", "tres", "save", { col: "interventions", id: "7", merge: true, data: { id: 7, isPrivate: false } });
+  e.mal("FORBIDDEN", "tres", "remove", { col: "interventions", id: "7" });
+  const a = e.bien("admin", "getAll").interventions[0];
+  assert.equal(a.background, "SECRETO"); assert.equal(a.id, 7);
+});
+
+test("registros de más de una celda y texto que parece fórmula", () => {
+  const e = conEstudiantes();
+  const largo = "=A1+'".repeat(30000);
+  e.bien("admin", "save", { col: "interventions", id: "g", data: { id: "g", studentId: "s1", type: "=HYPERLINK()", background: largo } });
+  assert.equal(e.bien("admin", "getAll").interventions[0].background, largo);
+  e.bien("admin", "save", { col: "interventions", id: "g", merge: true, data: { id: "g", background: "corto" } });
+  assert.equal(e.bien("admin", "getAll").interventions[0].background, "corto");
+});
+
+test("permisos de funcionarios: se guardan, no tocan otras apps y se revocan con la sesión abierta", () => {
+  const e = conEstudiantes();
+  const { token } = e.bien("", "loginGoogle", { credential: "tres@andaliensur.cl" });
+  e.bien("admin", "save", { col: "users", id: "F03", merge: true, data: { id: "F03", assignedCourses: ["2° Básico A"], metaEntrevistas: 5 } });
+  assert.deepEqual(e.bien("", "getAll", { token }).students.map((s) => s.id), ["s2"]);
+  assert.equal(e.bien("admin", "getAll").users.find((u) => u.id === "F03").metaEntrevistas, 5);
+  const p = e.libros.M.h["00_Permisos"].v, f = p.find((r) => r[0].startsWith("tres"));
+  assert.equal(f[p[0].indexOf("rol_gestion")] || "", "");
+  e.bien("admin", "save", { col: "users", id: "F03", merge: true, data: { id: "F03", active: false, eliminado: true } });
+  e.mal("AUTH", "", "getAll", { token });
+  assert.equal(e.bien("admin", "getAll").users.find((u) => u.id === "F03").active, false);
+  e.bien("admin", "save", { col: "users", id: "F03", merge: true, data: { id: "F03", active: true, eliminado: false } });
+  e.bien("", "getAll", { token });
+  e.mal("FORBIDDEN", "admin", "save", { col: "users", id: "F02", merge: true, data: { id: "F02", functions: ["ver_fichas"] } });
+});
+
+test("configuración, jefaturas y bitácora quedan guardadas", () => {
+  const e = conEstudiantes();
+  e.bien("admin", "save", { col: "variables", id: "main", merge: true, data: { appName: "Nombre" } });
+  e.bien("admin", "save", { col: "variables", id: "main", merge: false, data: { diasTotalesClases: 190 } });
+  const v = e.bien("admin", "getAll").variables;
+  assert.equal(v.appName, "Nombre"); assert.equal(v.diasTotalesClases, 190);
+  e.bien("admin", "save", { col: "courses", id: "2°_Básico_A", merge: true, data: { name: "2° Básico A", profesorJefe: "sin cursos" } });
+  assert.equal(e.bien("admin", "getAll").courses.find((c) => c.name === "2° Básico A").profesorJefeId, "F04");
+  assert.ok(e.bien("admin", "getAudit", {}).rows.length >= 3);
+  e.mal("FORBIDDEN", "tres", "getAudit", {});
+});
+
+test("asegurarAdmin vincula la ficha del propio correo, no F01", () => {
+  const e = montar("api-trayectoria");
+  e.ctx.asegurarAdminEnPlataformas();
+  assert.equal(e.libros.M.h["00_Permisos"].v[1][1], "F02");
+});
+
+test("una función no migrada avisa en vez de simular éxito", () => montar("api-trayectoria").mal("NO_MIGRADA", "admin", "upload"));
+
+test("material: nadie sobrescribe la planificación de otra persona", () => {
+  const e = montar("api-material");
+  const P = e.libros.M.h["00_Permisos"];
+  ["uno", "tres"].forEach((u) => P.appendRow([u + "@andaliensur.cl", "", "docente", "", "", "", "", "SI", "1", "", ""]));
+  e.bien("uno", "savePlan", { plan: { id: "p1", titulo: "A", notas: "n" } });
+  e.mal("FORBIDDEN", "tres", "savePlan", { plan: { id: "p1", titulo: "B" } });
+  e.bien("uno", "savePlan", { plan: { id: "p1", titulo: "C" } });
+  const [pl] = e.bien("uno", "sync").tables.planificaciones;
+  assert.equal(pl.titulo, "C"); assert.equal(pl.notas, "n");
+  e.bien("tres", "saveReubicacion", { reubicacion: { id: "r1", estado: "aprobada" } });
+  assert.equal(e.bien("tres", "sync").tables.reubicaciones[0].estado, "pendiente");
+});

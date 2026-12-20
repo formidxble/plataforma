@@ -1,19 +1,35 @@
 /**
- * api-trayectoria/Code.gs — Despliegue #3: Trayectoria Escolar unificada con Base_Maestra + Sharding por año
+ * api-trayectoria/Code.gs — Despliegue #3: Trayectoria Escolar sobre Base_Maestra + planillas por año
  *
- * Compatible con:
- * - Frontend actual de Trayectoria Escolar (bootstrap, loginGoogle, getAll, save, remove, batch, logout, getAudit, registrarEvento)
- * - Nuevas APIs livianas (me, getBoot, getStudentDetail, getChanges)
+ * Planillas (Propiedades del Script):
+ * 1. MAESTRA_SHEET_ID: 04_Funcionarios, 06_Cursos, 00_Estudiantes (solo identificación y contacto), 00_Permisos
+ * 2. TRAY_REGISTROS_SHEET_ID: fichas (datos sensibles del estudiante), variables, interventions, nursings,
+ *    observations, evidences, reports, bitacora
+ * 3. TRAY_PLANES_SHEET_ID: coursePlans, studentPlans, traspasos, riesgos, dia, reuniones, knowledgeDocs
  *
- * Sharding en Drive / MCH-Plataforma/:
- * 1. Base_Maestra.gsheet (MAESTRA_SHEET_ID): 04_Funcionarios, 06_Cursos, 00_Estudiantes, 00_Permisos, 00_Variables
- * 2. Registros_2026.gsheet (TRAY_REGISTROS_SHEET_ID): interventions, nursings, observations, evidences, reports, bitacora
- * 3. Planes_2026.gsheet (TRAY_PLANES_SHEET_ID): coursePlans, studentPlans, traspasos, riesgos, dia, reuniones, knowledgeDocs
+ * Todos los permisos se validan aquí: ocultar un botón en la página no es un control de acceso.
  */
 
 var REGISTROS_COLS = ['interventions', 'nursings', 'observations', 'evidences', 'reports'];
 var PLANES_COLS = ['coursePlans', 'studentPlans', 'traspasos', 'riesgos', 'dia', 'reuniones', 'knowledgeDocs'];
+var COLS_INTERNAS = ['fichas', 'variables']; // no se pueden pedir directamente desde la página
+var JSON_COLS_BASE = ['id', 'updatedAt', 'datos_json'];
 var TRAY_SESSION_SEC = 21600; // 6 horas
+var TRAY_USER_CACHE_SEC = 120; // un cambio de permisos tarda como máximo 2 minutos
+var MAX_OPS_TRAY = 200;
+var SIN_CURSOS = '(sin cursos asignados)'; // para la página, una lista vacía significa "todos los cursos"
+var BITACORA_COLS = ['Fecha y hora', 'Funcionario', 'Perfil', 'Acción', 'Sección', 'Registro', 'Detalle', 'ID funcionario'];
+var SECCIONES_TRAY = {
+  students: 'Estudiantes', interventions: 'Intervenciones y protocolos', observations: 'Observaciones docentes',
+  nursings: 'Enfermería', users: 'Funcionarios', courses: 'Cursos', coursePlans: 'Planes de curso',
+  studentPlans: 'Planes individuales', evidences: 'Respaldos', knowledgeDocs: 'Normativas IA',
+  variables: 'Configuración', reports: 'Reportes PIE', sesion: 'Sesión'
+};
+// Nombres de curso que usa la página de Trayectoria
+var CURSOS_TRAY = ['Pre -Kínder', 'Kínder'].concat(
+  ['1', '2', '3', '4', '5', '6', '7', '8'].reduce(function (a, n) { return a.concat([n + '° Básico A', n + '° Básico B']); }, []),
+  ['1', '2', '3', '4'].reduce(function (a, n) { return a.concat([n + '° Medio A', n + '° Medio B', n + '° Medio C']); }, [])
+);
 
 var _TRAY_SS = {};
 
@@ -25,441 +41,627 @@ function traySs_(propKey) {
 }
 
 function shardParaColeccion_(col) {
-  if (REGISTROS_COLS.indexOf(col) >= 0) return traySs_('TRAY_REGISTROS_SHEET_ID');
+  if (REGISTROS_COLS.indexOf(col) >= 0 || COLS_INTERNAS.indexOf(col) >= 0) return traySs_('TRAY_REGISTROS_SHEET_ID');
   if (PLANES_COLS.indexOf(col) >= 0) return traySs_('TRAY_PLANES_SHEET_ID');
   fail_('Colección no soportada en api-trayectoria: ' + col, 'INVALID_COL');
 }
 
+// =====================================================================
+// CURSOS: Base_Maestra escribe "1° BÁSICO A" y la página "1° Básico A"
+// =====================================================================
+function claveCurso_(s) {
+  var k = String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  return { prekindera: 'prekinder', kindera: 'kinder' }[k] || k;
+}
+var _CURSOS_POR_CLAVE = null;
+function nombreCurso_(s) {
+  if (!_CURSOS_POR_CLAVE) {
+    _CURSOS_POR_CLAVE = {};
+    CURSOS_TRAY.forEach(function (c) { _CURSOS_POR_CLAVE[claveCurso_(c)] = c; });
+  }
+  return _CURSOS_POR_CLAVE[claveCurso_(s)] || String(s || '').trim();
+}
+
+// =====================================================================
+// FUNCIONARIOS Y PERMISOS (04_Funcionarios + 00_Permisos)
+// =====================================================================
 function funcionesPorRolTray_(rol, extras) {
-  var r = String(rol || '').toLowerCase();
   var base = {
     admin: ['acceso_total'],
     editor: ['ver_fichas', 'agregar_entrevistas', 'editar_fichas', 'ver_reportes', 'ver_resumen_cursos', 'ver_top_intervenciones'],
     docente: ['ver_fichas', 'agregar_entrevistas', 'ver_reportes'],
     lector: ['ver_fichas', 'ver_reportes']
-  }[r] || ['ver_fichas'];
-  (extras || []).forEach(function (f) { if (f && base.indexOf(f) < 0) base.push(f); });
+  }[rol] || [];
+  (extras || []).forEach(function (f) { if (base.indexOf(f) < 0) base.push(f); });
   return base;
 }
 
 function etiquetaRolTray_(rol) {
-  return { admin: 'Administrador', editor: 'Convivencia', docente: 'Docente', lector: 'Directivo' }[String(rol || '').toLowerCase()] || 'Docente';
+  return { admin: 'Administrador', editor: 'Convivencia', docente: 'Docente', lector: 'Directivo' }[rol] || 'Docente';
+}
+
+function rolDesdePerfil_(u) {
+  if ((u.functions || []).indexOf('acceso_total') >= 0) return 'admin';
+  return { 'Convivencia': 'editor', 'UTP': 'editor', 'Equipo PIE': 'editor', 'Administrador': 'editor', 'Directivo': 'lector' }[u.role] || 'docente';
+}
+
+function tiene_(u, f) {
+  var fn = u.functions || [];
+  return fn.indexOf('acceso_total') >= 0 || fn.indexOf(f) >= 0;
 }
 
 /**
- * Construye la lista unificada de usuarios de Trayectoria desde Base_Maestra (04_Funcionarios + 00_Permisos).
- * Siempre garantiza que el dueño del script (@andaliensur.cl) exista como Administrador con acceso_total.
+ * Lista de funcionarios. Quien está en la nómina sin fila en 00_Permisos entra como docente y solo ve los
+ * cursos donde figura en 06_Cursos (jefatura o equipo PIE). Para ver otros cursos: columna cursos_asignados
+ * de 00_Permisos ("*" = todos).
  */
 function leerUsuariosMaestra_() {
   var ssM = maestraSs_();
-  var funcs = leerTablaObjetos_(ssM, MAESTRA_HOJAS.funcionarios).filter(function (f) { return !f._del; });
   var perms = leerPermisosMapa_();
-  var porEmail = {};
-  var out = [];
+  var bloqueados = {};
+  leerTablaObjetos_(ssM, MAESTRA_HOJAS.permisos).forEach(function (r) {
+    if (r._del || String(r.activo || 'SI').toUpperCase() === 'NO') bloqueados[String(r.email).trim().toLowerCase()] = true;
+  });
+  var porFicha = {};
+  leerTablaObjetos_(ssM, MAESTRA_HOJAS.cursos).forEach(function (c) {
+    if (c._del) return;
+    [c.profesor_jefe_id, c.profesor_pie_id].concat(String(c.equipo_pie_ids || '').split(',')).forEach(function (f) {
+      f = String(f || '').trim();
+      if (!f) return;
+      var l = porFicha[f] = porFicha[f] || [];
+      if (l.indexOf(nombreCurso_(c.id)) < 0) l.push(nombreCurso_(c.id));
+    });
+  });
 
-  funcs.forEach(function (f) {
+  var out = [], vistos = {};
+  function agregar(id, nombre, email, cargo) {
+    var p = perms[email] || null;
+    var rol = p ? p.roles.trayectoria : 'docente';
+    var perfil = p && p.perfilTray && p.perfilTray.rol === rol ? p.perfilTray : {}; // si el rol se cambió a mano en la planilla, manda la planilla
+    var u = Object.assign({}, perfil.datos || {}, {
+      id: String(id), name: nombre, email: email,
+      role: perfil.role || etiquetaRolTray_(rol),
+      customRole: perfil.customRole || cargo || etiquetaRolTray_(rol),
+      active: rol !== 'sin_acceso' && !bloqueados[email],
+      functions: perfil.functions || funcionesPorRolTray_(rol, p ? p.extraFunctions : [])
+    });
+    var cursos = p ? p.assignedCourses : [];
+    if (cursos.indexOf('*') >= 0 || (u.functions.indexOf('acceso_total') >= 0)) cursos = [];
+    else if (cursos.length) cursos = cursos.map(nombreCurso_);
+    else if (rol === 'docente') cursos = porFicha[String(id)] || [SIN_CURSOS];
+    u.assignedCourses = cursos;
+    out.push(u);
+    if (email) vistos[email] = true;
+  }
+
+  leerTablaObjetos_(ssM, MAESTRA_HOJAS.funcionarios).forEach(function (f) {
+    if (f._del) return;
     var email = String(f.email || '').trim().toLowerCase();
-    var p = email ? perms[email] : null;
-    var rolT = p ? p.roles.trayectoria : 'docente';
-    if (rolT === 'sin_acceso') return;
-    var nombre = [f.nombres, f.apellidos].filter(Boolean).join(' ').trim() || email || f.id;
-    var u = {
-      id: String(f.id || email),
-      name: nombre,
-      email: email,
-      role: etiquetaRolTray_(rolT),
-      customRole: f.cargo || f.estamento || etiquetaRolTray_(rolT),
-      active: true,
-      functions: funcionesPorRolTray_(rolT, p ? p.extraFunctions : []),
-      assignedCourses: p ? p.assignedCourses : []
-    };
-    out.push(u);
-    if (email) porEmail[email] = u;
+    agregar(f.id, [f.nombres, f.apellidos].filter(Boolean).join(' ').trim() || email || f.id, email, f.cargo || f.estamento);
+  });
+  Object.keys(perms).forEach(function (email) { // cuentas autorizadas que no están en la nómina
+    if (!vistos[email]) agregar(perms[email].funcId && !out.some(function (u) { return u.id === perms[email].funcId; }) ? perms[email].funcId : email, email.split('@')[0], email, '');
   });
 
-  // Agregar cuentas presentes en 00_Permisos que aún no estén en 04_Funcionarios
-  Object.keys(perms).forEach(function (email) {
-    if (porEmail[email]) return;
-    var p = perms[email];
-    if (p.roles.trayectoria === 'sin_acceso') return;
-    var u = {
-      id: p.funcId || email,
-      name: email.split('@')[0],
-      email: email,
-      role: etiquetaRolTray_(p.roles.trayectoria),
-      customRole: etiquetaRolTray_(p.roles.trayectoria),
-      active: true,
-      functions: funcionesPorRolTray_(p.roles.trayectoria, p.extraFunctions),
-      assignedCourses: p.assignedCourses || []
-    };
-    out.push(u);
-    porEmail[email] = u;
-  });
-
-  // Garantizar siempre al dueño del script como Administrador activo
-  var owner = String(Session.getEffectiveUser().getEmail() || '').trim().toLowerCase();
-  if (owner && !porEmail[owner]) {
-    var adminOwner = {
-      id: 'ADMIN_OWNER',
-      name: 'Administrador Principal',
-      email: owner,
-      role: 'Administrador',
-      customRole: 'Administrador General',
-      active: true,
-      functions: ['acceso_total'],
-      assignedCourses: []
-    };
-    out.unshift(adminOwner);
-    porEmail[owner] = adminOwner;
+  // El dueño del despliegue siempre puede entrar a administrar
+  var owner = duenio_();
+  var yo = out.filter(function (u) { return u.email === owner; })[0];
+  if (owner && !yo) {
+    yo = { id: 'ADMIN_OWNER', name: 'Administrador Principal', email: owner };
+    out.unshift(yo);
   }
+  if (yo) Object.assign(yo, { role: 'Administrador', customRole: yo.customRole || 'Administrador General', active: true, functions: ['acceso_total'], assignedCourses: [] });
   return out;
 }
 
-/**
- * Ejecutar una vez si deseas asegurar explícitamente tu correo como admin en las 3 apps dentro de Base_Maestra -> 00_Permisos.
- */
+function duenio_() { return String(Session.getEffectiveUser().getEmail() || '').trim().toLowerCase(); }
+
+function usuarioPorEmail_(email) {
+  var cache = CacheService.getScriptCache();
+  var k = 'tray_u_' + email;
+  var hit = cache.get(k);
+  if (hit) return JSON.parse(hit);
+  var u = leerUsuariosMaestra_().filter(function (x) { return x.email === email; })[0] || null;
+  if (u) { try { cache.put(k, JSON.stringify(u), TRAY_USER_CACHE_SEC); } catch (e) { /* perfil muy grande */ } }
+  return u;
+}
+
+/** Ejecutar una vez desde el editor: deja tu correo como admin en las 3 apps, vinculado a tu ficha de la nómina. */
 function asegurarAdminEnPlataformas() {
-  var ssM = maestraSs_();
-  var sh = asegurarHoja_(ssM, MAESTRA_HOJAS.permisos, MAESTRA_TABLAS.permisos);
-  var owner = String(Session.getEffectiveUser().getEmail() || '').trim().toLowerCase();
-  var vals = sh.getDataRange().getDisplayValues();
-  var head = vals[0];
-  var ie = head.indexOf('email');
-  var fila = 0;
-  for (var i = 1; i < vals.length; i++) {
-    if (String(vals[i][ie]).trim().toLowerCase() === owner) { fila = i + 1; break; }
-  }
-  var row = [owner, 'F01', 'admin', 'admin', 'admin', '', 'acceso_total', 'SI', '1', '', 'asegurarAdmin'];
-  if (fila > 0) sh.getRange(fila, 1, 1, row.length).setNumberFormat('@').setValues([row]);
-  else sh.appendRow(row);
-  invalidarCacheMaestra_();
-  Logger.log('Admin asegurado en Base_Maestra (00_Permisos) para: ' + owner);
+  Logger.log('Admin asegurado en Base_Maestra (00_Permisos) para: ' + registrarAdmin_(maestraSs_(), 'asegurarAdmin'));
 }
 
-function leerCursosMaestra_() {
-  return leerTablaObjetos_(maestraSs_(), MAESTRA_HOJAS.cursos)
-    .filter(function (c) { return !c._del; })
-    .map(function (c) {
-      return { id: String(c.id), name: String(c.id), ciclo: c.ciclo || '', orden: Number(c.orden) || 0, profesorJefeId: c.profesor_jefe_id || '' };
-    });
-}
-
-function leerEstudiantesMaestra_() {
-  return leerTablaObjetos_(maestraSs_(), MAESTRA_HOJAS.estudiantes)
-    .filter(function (s) { return !s._del; })
-    .map(function (s) {
-      var extra = {};
-      if (s.datos_extra_json) { try { extra = JSON.parse(s.datos_extra_json); } catch (e) {} }
-      var nombre = [s.nombres, s.apellidos].filter(Boolean).join(' ').trim() || extra.name || s.id;
-      return Object.assign({}, extra, {
-        id: String(s.id),
-        rut: s.rut || extra.rut || '',
-        name: nombre,
-        curso: s.curso || extra.curso || '',
-        courseId: s.curso_id || extra.courseId || s.curso || '',
-        status: s.estado || extra.status || 'active'
-      });
-    });
-}
-
-function leerJsonShard_(col, filtroFn) {
-  var ss = shardParaColeccion_(col);
-  var sh = ss.getSheetByName(col);
-  if (!sh || sh.getLastRow() < 2) return [];
-  var vals = sh.getDataRange().getDisplayValues();
-  var head = vals[0];
-  var idxJson = head.indexOf('datos_json');
-  var idxUpd = head.indexOf('updatedAt');
-  var out = [];
-  for (var r = 1; r < vals.length; r++) {
-    var raw = idxJson >= 0 ? vals[r][idxJson] : '';
-    if (!raw) continue;
-    try {
-      var doc = JSON.parse(raw);
-      if (idxUpd >= 0 && vals[r][idxUpd] && !doc.updatedAt) doc.updatedAt = Number(vals[r][idxUpd]) || 0;
-      if (!filtroFn || filtroFn(doc)) out.push(doc);
-    } catch (e) { /* omitir fila dañada */ }
-  }
-  return out;
-}
-
-function guardarJsonShard_(col, doc, merge) {
-  var ss = shardParaColeccion_(col);
-  var sh = ss.getSheetByName(col);
-  if (!sh) fail_('Falta la pestaña ' + col + ' en el shard correspondiente.', 'MISSING_SHEET');
-  var id = String(doc.id || Utilities.getUuid().slice(0, 12));
-
-  return conLock_(function () {
-    var head = sh.getRange(1, 1, 1, sh.getLastColumn()).getDisplayValues()[0];
-    var idxJson = head.indexOf('datos_json');
-    var last = sh.getLastRow();
-    var targetRow = 0;
-    var prev = null;
-    if (last >= 2) {
-      var ids = sh.getRange(2, 1, last - 1, 1).getDisplayValues();
-      for (var i = 0; i < ids.length; i++) {
-        if (String(ids[i][0]) === id) { targetRow = i + 2; break; }
-      }
-      if (targetRow > 0 && merge && idxJson >= 0) {
-        try { prev = JSON.parse(sh.getRange(targetRow, idxJson + 1).getDisplayValue()); } catch (e) {}
-      }
-    }
-    var finalDoc = merge && prev ? Object.assign({}, prev, doc) : Object.assign({}, doc);
-    finalDoc.id = id;
-    finalDoc.updatedAt = Date.now();
-    var row = head.map(function (c) {
-      if (c === 'id') return id;
-      if (c === 'updatedAt') return String(finalDoc.updatedAt);
-      if (c === 'datos_json') return JSON.stringify(finalDoc);
-      return finalDoc[c] !== undefined && finalDoc[c] !== null ? String(finalDoc[c]) : '';
-    });
-    if (targetRow > 0) sh.getRange(targetRow, 1, 1, row.length).setNumberFormat('@').setValues([row]);
-    else sh.appendRow(row);
-    return finalDoc;
-  });
-}
-
-function eliminarJsonShard_(col, id) {
-  var ss = shardParaColeccion_(col);
-  var sh = ss.getSheetByName(col);
-  if (!sh || sh.getLastRow() < 2) return { removed: 0 };
-  return conLock_(function () {
-    var ids = sh.getRange(2, 1, sh.getLastRow() - 1, 1).getDisplayValues();
-    for (var i = 0; i < ids.length; i++) {
-      if (String(ids[i][0]) === String(id)) { sh.deleteRow(i + 2); return { removed: 1 }; }
-    }
-    return { removed: 0 };
-  });
-}
-
-function guardarEstudianteMaestra_(doc, merge) {
-  var ssM = maestraSs_();
-  var sh = asegurarHoja_(ssM, MAESTRA_HOJAS.estudiantes, MAESTRA_TABLAS.estudiantes);
-  var id = String(doc.id || Utilities.getUuid().slice(0, 12));
-  var partes = String(doc.name || '').trim().split(/\s+/);
-  var nombres = doc.nombres || partes.slice(0, Math.ceil(partes.length / 2)).join(' ');
-  var apellidos = doc.apellidos || partes.slice(Math.ceil(partes.length / 2)).join(' ');
-  var rec = {
-    id: id,
-    rut: doc.rut || '',
-    nombres: nombres,
-    apellidos: apellidos,
-    curso_id: doc.courseId || doc.curso || '',
-    curso: doc.curso || doc.courseId || '',
-    estado: doc.status || 'active',
-    correo_apoderado: (doc.contacto && doc.contacto.email) || '',
-    telefono_apoderado: (doc.contacto && doc.contacto.telefono) || '',
-    datos_extra_json: JSON.stringify(doc)
-  };
-  upsertFilas_(ssM, MAESTRA_HOJAS.estudiantes, MAESTRA_TABLAS.estudiantes, [rec], 'trayectoria');
-  return Object.assign({}, doc, { id: id });
-}
-
+// =====================================================================
+// SESIÓN
+// =====================================================================
 function autenticarSesionTray_(req) {
-  // 1) Token de sesión de Trayectoria (emitido por loginGoogle)
+  var email = '';
   if (req.token) {
-    var raw = CacheService.getScriptCache().get('tray_s_' + req.token);
-    if (raw) {
-      var u = JSON.parse(raw);
-      CacheService.getScriptCache().put('tray_s_' + req.token, raw, TRAY_SESSION_SEC);
-      return u;
-    }
+    var cache = CacheService.getScriptCache();
+    email = cache.get('tray_s2_' + req.token) || '';
+    if (email) cache.put('tray_s2_' + req.token, email, TRAY_SESSION_SEC);
   }
-  // 2) ID token de Google directo (nuevas APIs)
-  if (req.idToken) {
-    var au = autenticar_(req, 'trayectoria');
-    return {
-      id: au.funcId || au.email,
-      name: au.name,
-      email: au.email,
-      role: etiquetaRolTray_(au.role),
-      customRole: etiquetaRolTray_(au.role),
-      active: true,
-      functions: funcionesPorRolTray_(au.role, au.extraFunctions),
-      assignedCourses: au.assignedCourses || []
-    };
-  }
-  fail_('La sesión expiró. Vuelva a ingresar.', 'AUTH');
+  if (!email && req.idToken) email = verificarGoogleToken_(req.idToken).email;
+  if (!email) fail_('La sesión expiró. Vuelva a ingresar.', 'AUTH');
+  var u = usuarioPorEmail_(email); // se relee: quitar un permiso corta el acceso aunque la sesión siga abierta
+  if (!u || !u.active) fail_('Usuario no autorizado.', 'AUTH');
+  return u;
+}
+
+// =====================================================================
+// ALCANCE: qué puede ver y escribir cada persona
+// =====================================================================
+/** Solo registra anotaciones, atrasos e inasistencias: no ve fichas. */
+function soloRapido_(u) {
+  return tiene_(u, 'registro_rapido') && !tiene_(u, 'ver_fichas') && !tiene_(u, 'editar_fichas') && !tiene_(u, 'agregar_entrevistas');
 }
 
 function puedeVerConfidencial_(user, item) {
-  var privado = item.isPrivate || item.type === 'Activación de Protocolo';
-  if (!privado) return true;
-  var fn = user.functions || [];
-  if (fn.indexOf('acceso_total') >= 0 || fn.indexOf('gestionar_protocolos') >= 0) return true;
-  return String(item.professionalId) === String(user.id) ||
-    String(item.professionalEmail || '').toLowerCase() === String(user.email || '').toLowerCase() ||
-    (item.sharedWith || []).map(String).indexOf(String(user.id)) >= 0;
+  if (!(item.isPrivate || item.type === 'Activación de Protocolo')) return true;
+  if (tiene_(user, 'gestionar_protocolos')) return true;
+  return String(item.professionalId) === String(user.id) || (item.sharedWith || []).map(String).indexOf(String(user.id)) >= 0;
+}
+
+/** Cursos visibles como conjunto de claves; null = todos. */
+function alcance_(user) {
+  var l = user.assignedCourses || [];
+  if (tiene_(user, 'acceso_total') || !l.length) return null;
+  var m = {};
+  l.forEach(function (c) { m[claveCurso_(c)] = true; });
+  return m;
+}
+
+function estaInvitado_(user, doc) {
+  return (doc.participantes || []).some(function (p) { return String(p.userId) === String(user.id); });
+}
+
+/** ¿El registro pertenece a un curso o estudiante visible? `cursoDe` = mapa id de estudiante → curso. */
+function enAlcance_(user, alc, cursoDe, col, doc) {
+  if (!alc || col === 'knowledgeDocs') return true;
+  if (col === 'reuniones' && estaInvitado_(user, doc)) return true;
+  if (doc.studentId !== undefined && doc.studentId !== '') return !!alc[claveCurso_(cursoDe[String(doc.studentId)])];
+  return !!alc[claveCurso_(doc.course || doc.curso)];
+}
+
+function mapaCursos_(estudiantes) {
+  var m = {};
+  estudiantes.forEach(function (s) { m[String(s.id)] = s.curso; });
+  return m;
+}
+
+function visibles_(user, col, docs, alc, cursoDe) {
+  if (soloRapido_(user)) return [];
+  docs = docs.filter(function (d) { return enAlcance_(user, alc, cursoDe, col, d); });
+  if (col !== 'interventions') return docs;
+  return docs.map(function (it) {
+    return puedeVerConfidencial_(user, it) ? it : {
+      id: it.id, studentId: it.studentId, studentName: it.studentName, date: it.date, type: it.type,
+      professional: it.professional, professionalId: it.professionalId, isPrivate: true, sharedWith: it.sharedWith || [],
+      background: '', agreements: [], restricted: true
+    };
+  });
+}
+
+function estudiantesVisibles_(user) {
+  var alc = alcance_(user);
+  var lista = leerEstudiantesMaestra_().filter(function (s) { return !alc || alc[claveCurso_(s.curso)]; });
+  if (!soloRapido_(user)) return lista;
+  return lista.map(function (s) { return { id: s.id, name: s.name, rut: s.rut, curso: s.curso, courseId: s.courseId, status: s.status }; });
+}
+
+/** Valida una escritura. `previo` es el registro guardado (o null si es nuevo). */
+function validarEscritura_(user, op, previo, ctx) {
+  var col = op.col, data = op.data || {};
+  if (col === 'users') {
+    if (!tiene_(user, 'gestionar_usuarios')) fail_('No tiene permiso para gestionar funcionarios.', 'FORBIDDEN');
+    return;
+  }
+  if (col === 'courses') {
+    if (!tiene_(user, 'gestionar_usuarios') && !tiene_(user, 'configurar_sistema')) fail_('No tiene permiso para modificar los cursos.', 'FORBIDDEN');
+    return;
+  }
+  if (col === 'knowledgeDocs' || col === 'variables') {
+    if (!tiene_(user, 'configurar_sistema')) fail_('No tiene permiso para configurar el sistema.', 'FORBIDDEN');
+    return;
+  }
+  var edita = tiene_(user, 'editar_fichas'), agrega = tiene_(user, 'agregar_entrevistas');
+  if (!edita && !agrega) fail_('Su perfil es de solo lectura.', 'FORBIDDEN');
+  if (col === 'students') {
+    if (!previo && !tiene_(user, 'gestionar_usuarios') && !edita) fail_('No tiene permiso para crear estudiantes.', 'FORBIDDEN');
+    if (previo && !op.merge && !edita) fail_('No tiene permiso para reemplazar la ficha.', 'FORBIDDEN');
+    if (!edita && ['name', 'nombres', 'apellidoPaterno', 'apellidoMaterno', 'rut', 'curso', 'courseId', 'status'].some(function (k) { return data[k] !== undefined && previo && String(data[k]) !== String(previo[k]); })) {
+      fail_('No tiene permiso para cambiar la identificación o el curso del estudiante.', 'FORBIDDEN');
+    }
+    var cursoFinal = data.curso || data.courseId || (previo && previo.curso);
+    if (ctx.alc && ((previo && !ctx.alc[claveCurso_(previo.curso)]) || !ctx.alc[claveCurso_(cursoFinal)])) {
+      fail_('El estudiante no pertenece a sus cursos asignados.', 'FORBIDDEN');
+    }
+    return;
+  }
+  if (previo && col === 'interventions' && !puedeVerConfidencial_(user, previo)) fail_('Registro confidencial.', 'FORBIDDEN');
+  if (previo && !enAlcance_(user, ctx.alc, ctx.cursoDe, col, previo)) fail_('El registro no pertenece a sus cursos asignados.', 'FORBIDDEN');
+  var final = op.merge && previo ? Object.assign({}, previo, data) : data;
+  if (!enAlcance_(user, ctx.alc, ctx.cursoDe, col, final)) fail_('El registro no pertenece a sus cursos asignados.', 'FORBIDDEN');
+}
+
+// =====================================================================
+// LECTURA
+// =====================================================================
+function leerCursosMaestra_(usuarios) {
+  var nombre = {};
+  usuarios.forEach(function (u) { nombre[u.id] = u.name; });
+  return leerTablaObjetos_(maestraSs_(), MAESTRA_HOJAS.cursos)
+    .filter(function (c) { return !c._del; })
+    .map(function (c) {
+      return { id: c.id, name: nombreCurso_(c.id), ciclo: c.ciclo || '', orden: Number(c.orden) || 0, profesorJefeId: c.profesor_jefe_id || '', profesorJefe: nombre[c.profesor_jefe_id] || '' };
+    });
+}
+
+/** Une la identificación (Base_Maestra) con la ficha sensible (Registros/fichas). */
+function armarEstudiante_(s, ficha) {
+  ficha = ficha || {};
+  var curso = nombreCurso_(s.curso || s.curso_id);
+  return Object.assign({}, ficha, {
+    id: ficha.id !== undefined ? ficha.id : s.id,
+    rut: s.rut || '',
+    name: [s.nombres, s.apellidos].filter(Boolean).join(' ').trim() || ficha.name || s.id,
+    curso: curso,
+    courseId: s.curso_id || curso,
+    status: s.estado || 'active'
+  });
+}
+
+function leerEstudiantesMaestra_() {
+  var fichas = {};
+  leerJsonShard_('fichas').forEach(function (f) { fichas[String(f.id)] = f; });
+  return leerTablaObjetos_(maestraSs_(), MAESTRA_HOJAS.estudiantes)
+    .filter(function (s) { return !s._del; })
+    .map(function (s) { return armarEstudiante_(s, fichas[s.id]); });
+}
+
+function leerJsonShard_(col, filtroFn) {
+  return leerTablaObjetos_(shardParaColeccion_(col), col).map(function (r) {
+    var doc = unirJson_('datos_json', r);
+    if (!doc) { console.error('Fila ilegible en ' + col + ': ' + r.id); return null; }
+    if (r.updatedAt && !doc.updatedAt) doc.updatedAt = Number(r.updatedAt) || 0;
+    return doc;
+  }).filter(function (d) { return d && (!filtroFn || filtroFn(d)); });
+}
+
+function leerVariables_() {
+  return leerJsonShard_('variables', function (d) { return d.id === 'main'; })[0] || {};
+}
+
+function variablesPublicas_() {
+  var v = leerVariables_();
+  return Object.assign({ appName: 'Trayectoria Escolar', appTagline: 'Colegio Marina de Chile', schoolLogo: 'img/logo-colegio.png', slepLogo: 'img/logo-slep.png', diasTotalesClases: 180 }, v, {
+    soloGoogle: true, aiConfigured: false // la IA aún no está migrada a este backend
+  });
+}
+
+function datosParaUsuario_(user) {
+  var rapido = soloRapido_(user);
+  var usuarios = leerUsuariosMaestra_();
+  var estudiantes = estudiantesVisibles_(user);
+  var alc = alcance_(user), cursoDe = mapaCursos_(estudiantes);
+  var directorio = usuarios.filter(function (x) { return x.active; }).map(function (x) { return { id: x.id, name: x.name, role: x.role, email: x.email }; });
+  var out = {
+    users: tiene_(user, 'gestionar_usuarios') ? usuarios : rapido ? [user] : usuarios.filter(function (x) { return x.active; }),
+    courses: leerCursosMaestra_(usuarios),
+    students: estudiantes,
+    me: user,
+    directorio: rapido ? [] : directorio,
+    variables: variablesPublicas_()
+  };
+  REGISTROS_COLS.concat(PLANES_COLS).forEach(function (col) {
+    out[col] = rapido ? [] : visibles_(user, col, leerJsonShard_(col), alc, cursoDe);
+  });
+  return out;
+}
+
+// =====================================================================
+// ESCRITURA: save y batch comparten el mismo camino. Primero se valida todo; si algo falla no se escribe nada.
+// =====================================================================
+function idValido_(id) {
+  id = String(id === undefined || id === null ? '' : id);
+  if (!id || id.length > 200 || /^[=+@'~]/.test(id) || /[\r\n]/.test(id)) fail_('Identificador de registro no válido.', 'BAD_REQUEST');
+  return id;
+}
+
+function guardarLote_(user, ops) {
+  if (!Array.isArray(ops) || !ops.length) return [];
+  if (ops.length > MAX_OPS_TRAY) fail_('Demasiados cambios en una sola petición.', 'BAD_REQUEST');
+  return conLock_(function () {
+    var tablas = {}, pendientes = [], resultados = [], detalle = [];
+    var abrir = function (ss, hoja, cols, clave) { return tablas[hoja] || (tablas[hoja] = abrirTabla_(ss, hoja, cols, clave)); };
+    var ctx = { alc: alcance_(user), cursoDe: {} };
+    if (ctx.alc) ctx.cursoDe = mapaCursos_(leerEstudiantesMaestra_());
+    var usuarios = null;
+
+    ops.forEach(function (op) {
+      var data = op.data || {}, col = op.col;
+      var id = idValido_(op.id !== undefined ? op.id : data.id);
+      if (COLS_INTERNAS.indexOf(col) >= 0 && col !== 'variables') fail_('Colección no soportada: ' + col, 'INVALID_COL');
+
+      if (col === 'users') {
+        validarEscritura_(user, op, null, ctx);
+        usuarios = usuarios || leerUsuariosMaestra_();
+        resultados.push(prepararUsuario_(user, id, data, usuarios, abrir));
+      } else if (col === 'courses') {
+        validarEscritura_(user, op, null, ctx);
+        usuarios = usuarios || leerUsuariosMaestra_();
+        resultados.push(prepararCurso_(user, id, data, usuarios, abrir));
+      } else if (col === 'students') {
+        var tM = abrir(maestraSs_(), MAESTRA_HOJAS.estudiantes, MAESTRA_TABLAS.estudiantes, 'id');
+        var tF = abrir(shardParaColeccion_('fichas'), 'fichas', JSON_COLS_BASE, 'id');
+        var basePrev = filaObjeto_(tM, id), fichaPrev = filaObjeto_(tF, id);
+        var previo = basePrev && !basePrev._del ? armarEstudiante_(basePrev, fichaPrev ? unirJson_('datos_json', fichaPrev) : null) : null;
+        validarEscritura_(user, op, previo, ctx);
+        resultados.push(prepararEstudiante_(user, id, data, !!op.merge, previo, tM, tF));
+      } else {
+        var t = abrir(shardParaColeccion_(col), col, JSON_COLS_BASE, 'id');
+        var fila = filaObjeto_(t, id), prev = fila ? unirJson_('datos_json', fila) : null;
+        if (fila && fila.datos_json && !prev) fail_('El registro ' + id + ' está dañado en la planilla y no se modificó.', 'DATA');
+        validarEscritura_(user, op, prev, ctx);
+        // La configuración siempre se combina: un guardado parcial no puede borrar el resto
+        var doc = (op.merge || col === 'variables') && prev ? Object.assign({}, prev, data) : Object.assign({}, data);
+        resultados.push(prepararJson_(t, id, doc));
+      }
+      detalle.push((SECCIONES_TRAY[col] || col) + ' ' + id);
+      pendientes.push(col);
+    });
+
+    Object.keys(tablas).forEach(function (h) { guardarTabla_(tablas[h]); });
+    if (pendientes.indexOf('users') >= 0 || pendientes.indexOf('courses') >= 0) olvidarUsuarios_(usuarios);
+    auditar_(user, ops.length > 1 ? 'Modificación masiva' : 'Modificación', pendientes[0], ops.length > 1 ? '' : String(ops[0].id !== undefined ? ops[0].id : ops[0].data.id),
+      ops.length > 1 ? ops.length + ' registros: ' + detalle.slice(0, 15).join(', ') : 'Campos: ' + Object.keys(ops[0].data || {}).filter(function (k) { return k !== 'password'; }).slice(0, 12).join(', '));
+    return resultados;
+  });
+}
+
+function prepararJson_(t, id, doc) {
+  if (doc.id === undefined) doc.id = id;
+  doc.updatedAt = Date.now();
+  var cambios = partirJson_('datos_json', doc, t.head);
+  t.head.forEach(function (c) {
+    if (c === 'id' || c.indexOf('datos_json') === 0) return;
+    cambios[c] = doc[c] === undefined || doc[c] === null || typeof doc[c] === 'object' ? '' : doc[c];
+  });
+  ponerFila_(t, id, cambios);
+  return doc;
+}
+
+function prepararEstudiante_(user, id, data, merge, previo, tM, tF) {
+  var doc = merge && previo ? Object.assign({}, previo, data) : Object.assign({}, data);
+  if (doc.id === undefined) doc.id = id;
+  var c = doc.contacto || {};
+  // Solo se toca la identificación que venga en el cambio
+  var base = { _rev: Date.now(), _por: user.email, _del: '' };
+  if (!merge || data.rut !== undefined || !previo) base.rut = doc.rut || '';
+  if (!merge || !previo || data.name !== undefined || data.nombres !== undefined) {
+    if (doc.nombres && doc.apellidoPaterno && data.name === undefined) {
+      base.nombres = doc.nombres;
+      base.apellidos = [doc.apellidoPaterno, doc.apellidoMaterno].filter(Boolean).join(' ');
+    } else if (doc.name) { // nombre completo en un solo campo: no se adivina dónde parten los apellidos
+      base.nombres = doc.name;
+      base.apellidos = '';
+    } else fail_('Falta el nombre del estudiante.', 'BAD_REQUEST');
+  }
+  if (!merge || !previo || data.curso !== undefined || data.courseId !== undefined) {
+    var curso = nombreCurso_(data.curso !== undefined ? data.curso : data.courseId);
+    base.curso = curso;
+    base.curso_id = curso;
+    doc.curso = curso;
+    doc.courseId = curso;
+  }
+  if (!merge || !previo || data.status !== undefined) base.estado = doc.status || 'active';
+  if (!merge || !previo || data.contacto !== undefined) {
+    base.correo_apoderado = c.email || '';
+    base.telefono_apoderado = c.telefono || '';
+  }
+  ponerFila_(tM, id, base);
+  prepararJson_(tF, id, doc);
+  return doc;
+}
+
+function prepararUsuario_(admin, id, data, usuarios, abrir) {
+  var prev = usuarios.filter(function (u) { return String(u.id) === id; })[0] || null;
+  var total = tiene_(admin, 'acceso_total');
+  var u = Object.assign({ role: 'Docente', customRole: '', functions: ['ver_fichas'], assignedCourses: [], active: true, email: '', name: '' }, prev || {}, data, { id: id });
+  delete u.password; delete u.passwordHash; delete u.salt; // el ingreso es solo con Google
+  u.email = String(u.email || '').trim().toLowerCase();
+  u.name = String(u.name || '').trim();
+  if (!u.name) fail_('El nombre del funcionario es obligatorio.', 'BAD_REQUEST');
+
+  var delicadas = ['acceso_total', 'gestionar_usuarios', 'configurar_sistema', 'gestionar_protocolos'];
+  if (!total && delicadas.some(function (f) { return (u.functions.indexOf(f) >= 0) !== !!(prev && prev.functions.indexOf(f) >= 0); })) {
+    fail_('Solo un administrador con acceso total puede dar o quitar ese permiso.', 'FORBIDDEN');
+  }
+  if (!total && prev && prev.functions.indexOf('acceso_total') >= 0) fail_('Solo un administrador con acceso total puede modificar esa cuenta.', 'FORBIDDEN');
+  if (id === String(admin.id) && (u.active === false || (total && u.functions.indexOf('acceso_total') < 0))) {
+    fail_('No puede quitarse a sí mismo el acceso de administrador.', 'FORBIDDEN');
+  }
+  if (u.email && usuarios.some(function (x) { return String(x.id) !== id && x.email === u.email; })) fail_('Ese correo ya está asignado a otro funcionario.', 'BAD_REQUEST');
+  if (prev && prev.email && prev.email !== u.email && (id === String(admin.id) || prev.email === duenio_())) fail_('No puede cambiar el correo de esta cuenta administradora.', 'FORBIDDEN');
+  var soloNomina = Object.keys(data).every(function (k) { return ['id', 'name', 'email'].indexOf(k) >= 0; });
+  if (!u.email && !soloNomina) fail_('Registre primero el correo institucional de ' + u.name + ': los permisos se guardan por correo.', 'BAD_REQUEST');
+
+  // Nómina
+  var nomina = { _por: admin.email, _del: '' };
+  if (!prev || data.name !== undefined && u.name !== prev.name) { nomina.nombres = u.name; nomina.apellidos = ''; }
+  if (!prev || u.email !== prev.email) nomina.email = u.email;
+  if (!prev && u.customRole) nomina.cargo = u.customRole;
+  if (Object.keys(nomina).length > 2) {
+    ponerFila_(abrir(maestraSs_(), MAESTRA_HOJAS.funcionarios, MAESTRA_TABLAS.funcionarios, 'id'), id, nomina);
+  }
+
+  // Permisos de Trayectoria. Nunca toca los roles de Gestión ni de Material.
+  if (u.email && (!soloNomina || (prev && prev.email !== u.email))) {
+    var tP = abrir(maestraSs_(), MAESTRA_HOJAS.permisos, MAESTRA_TABLAS.permisos, 'email');
+    var vieja = prev && prev.email && prev.email !== u.email ? filaObjeto_(tP, prev.email) : null;
+    var fila = filaObjeto_(tP, u.email);
+    var rol = u.active === false ? 'sin_acceso' : rolDesdePerfil_(u);
+    var cursos = (u.assignedCourses || []).filter(function (c) { return c !== SIN_CURSOS; }).map(nombreCurso_);
+    var datos = Object.assign({}, u);
+    ['id', 'name', 'email', 'role', 'customRole', 'active', 'functions', 'assignedCourses'].forEach(function (k) { delete datos[k]; });
+    var cambios = {
+      func_id: id, rol_trayectoria: rol, _por: admin.email, _del: '',
+      perfil_trayectoria_json: JSON.stringify({ rol: rol, role: u.role, customRole: u.customRole, functions: u.functions, datos: datos })
+    };
+    if (data.assignedCourses !== undefined || !prev) cambios.cursos_asignados = cursos.length ? cursos.join(',') : rol === 'docente' ? '' : '*';
+    if (!fila) {
+      cambios.activo = 'SI';
+      if (vieja) ['rol_material', 'rol_gestion', 'funciones_extra', 'activo'].forEach(function (k) { cambios[k] = vieja[k]; });
+      if (vieja && cambios.cursos_asignados === undefined) cambios.cursos_asignados = vieja.cursos_asignados;
+    }
+    ponerFila_(tP, u.email, cambios);
+    if (vieja) ponerFila_(tP, prev.email, { activo: 'NO', _del: 'SI', _por: admin.email });
+  }
+  if (prev) Object.assign(prev, u); else usuarios.push(u);
+  return u;
+}
+
+function prepararCurso_(admin, id, data, usuarios, abrir) {
+  var t = abrir(maestraSs_(), MAESTRA_HOJAS.cursos, MAESTRA_TABLAS.cursos, 'id');
+  var clave = claveCurso_(data.name || id);
+  var real = Object.keys(t.idx).filter(function (k) { return claveCurso_(k) === clave; })[0];
+  if (!real) fail_('El curso "' + (data.name || id) + '" no existe en 06_Cursos. Los cursos se crean en Gestión.', 'BAD_REQUEST');
+  var out = { id: real, name: nombreCurso_(real) };
+  if (data.profesorJefe !== undefined) {
+    var buscado = claveCurso_(data.profesorJefe); // misma normalización: sin tildes, mayúsculas ni espacios
+    var f = buscado ? usuarios.filter(function (u) { return claveCurso_(u.name) === buscado; }) : [];
+    if (buscado && f.length !== 1) fail_('"' + data.profesorJefe + '" no coincide con un funcionario de la nómina. Escriba el nombre completo tal como aparece ahí.', 'BAD_REQUEST');
+    ponerFila_(t, real, { profesor_jefe_id: f.length ? f[0].id : '', _por: admin.email });
+    out.profesorJefe = f.length ? f[0].name : '';
+  }
+  return out;
+}
+
+function olvidarUsuarios_(usuarios) {
+  invalidarCacheMaestra_();
+  CacheService.getScriptCache().removeAll((usuarios || []).map(function (u) { return 'tray_u_' + u.email; }));
+}
+
+function eliminar_(user, col, idRaw) {
+  var id = idValido_(idRaw);
+  if (col === 'users' || col === 'variables' || col === 'courses') fail_('Este registro no se puede eliminar.', 'FORBIDDEN');
+  return conLock_(function () {
+    if (col === 'students') {
+      if (!tiene_(user, 'gestionar_usuarios')) fail_('No tiene permiso para eliminar estudiantes.', 'FORBIDDEN');
+      var t = abrirTabla_(maestraSs_(), MAESTRA_HOJAS.estudiantes, MAESTRA_TABLAS.estudiantes, 'id');
+      var s = filaObjeto_(t, id);
+      if (!s || s._del) return { removed: 0 };
+      ponerFila_(t, id, { _del: 'SI', _rev: Date.now(), _por: user.email }); // borrado recuperable
+      guardarTabla_(t);
+    } else {
+      if (COLS_INTERNAS.indexOf(col) >= 0) fail_('Colección no soportada: ' + col, 'INVALID_COL');
+      var tj = abrirTabla_(shardParaColeccion_(col), col, JSON_COLS_BASE, 'id');
+      var fila = filaObjeto_(tj, id);
+      if (!fila) return { removed: 0 };
+      var doc = unirJson_('datos_json', fila) || {};
+      var alc = alcance_(user);
+      validarEscritura_(user, { col: col, data: {}, merge: true }, doc, { alc: alc, cursoDe: alc ? mapaCursos_(leerEstudiantesMaestra_()) : {} });
+      var autor = [doc.professionalId, doc.creatorId].map(String).indexOf(String(user.id)) >= 0;
+      if (!tiene_(user, 'editar_fichas') && !tiene_(user, 'configurar_sistema') && !autor) fail_('Solo puede eliminar sus propios registros.', 'FORBIDDEN');
+      tj.sh.deleteRow(tj.idx[id] + 2);
+    }
+    auditar_(user, 'Eliminación', col, id, '');
+    return { removed: 1 };
+  });
+}
+
+// =====================================================================
+// BITÁCORA
+// =====================================================================
+function auditar_(user, accion, seccion, registro, detalle) {
+  try {
+    conLock_(function () {
+      var sh = asegurarHoja_(traySs_('TRAY_REGISTROS_SHEET_ID'), 'bitacora', BITACORA_COLS);
+      var n = sh.getLastRow() + 1;
+      if (sh.getMaxRows() < n) sh.insertRowsAfter(sh.getMaxRows(), 200);
+      sh.getRange(n, 1, 1, BITACORA_COLS.length).setNumberFormat('@').setValues([[
+        Utilities.formatDate(new Date(), 'America/Santiago', "yyyy-MM-dd'T'HH:mm:ss"), user.name, user.customRole || user.role, accion,
+        SECCIONES_TRAY[seccion] || seccion || '', registro, String(detalle || '').slice(0, 900), user.id
+      ].map(celda_)]);
+    });
+  } catch (e) { console.error('bitácora', e); } // la bitácora nunca impide la acción
+}
+
+function leerBitacora_(user, req) {
+  if (!tiene_(user, 'gestionar_usuarios') && !tiene_(user, 'ver_bitacora')) fail_('No tiene permiso para ver la bitácora.', 'FORBIDDEN');
+  var desde = String(req.desde || ''), hasta = String(req.hasta || '');
+  var rows = leerTablaObjetos_(traySs_('TRAY_REGISTROS_SHEET_ID'), 'bitacora').map(function (r) {
+    return { fecha: r['Fecha y hora'], funcionario: r['Funcionario'], perfil: r['Perfil'], accion: r['Acción'], seccion: r['Sección'], registro: r['Registro'], detalle: r['Detalle'], userId: r['ID funcionario'] };
+  }).filter(function (r) {
+    var f = r.fecha.slice(0, 10);
+    return (!desde || f >= desde) && (!hasta || f <= hasta);
+  }).reverse();
+  return { rows: rows.slice(0, 5000), total: rows.length };
+}
+
+// =====================================================================
+// ENTRADA HTTP
+// =====================================================================
+var ACCIONES_TRAY = {
+  logout: function (req, user) {
+    if (req.token) CacheService.getScriptCache().remove('tray_s2_' + req.token);
+    auditar_(user, 'Cierre de sesión', 'sesion', '', '');
+    return {};
+  },
+  me: function (req, user) { return { user: user }; },
+  getAll: function (req, user) { return datosParaUsuario_(user); },
+  getStudentDetail: function (req, user) {
+    var sid = idValido_(req.studentId), ests = estudiantesVisibles_(user), alc = alcance_(user), cursoDe = mapaCursos_(ests), out = {};
+    if (cursoDe[sid] === undefined) fail_('El estudiante no pertenece a sus cursos asignados.', 'FORBIDDEN');
+    ['interventions', 'nursings', 'observations', 'evidences', 'reports', 'studentPlans'].forEach(function (col) {
+      out[col] = visibles_(user, col, leerJsonShard_(col, function (x) { return String(x.studentId) === sid; }), alc, cursoDe);
+    });
+    return out;
+  },
+  save: function (req, user) {
+    return guardarLote_(user, [{ col: req.col, id: req.id, data: req.data, merge: req.merge }])[0];
+  },
+  batch: function (req, user) { return { saved: guardarLote_(user, req.ops).length }; },
+  remove: function (req, user) { return eliminar_(user, req.col, req.id); },
+  getAudit: function (req, user) { return leerBitacora_(user, req); }
+};
+
+function bootstrap_() {
+  var v = variablesPublicas_(), props = PropertiesService.getScriptProperties();
+  return {
+    appName: v.appName, appTagline: v.appTagline, soloGoogle: true, roles: [],
+    users: [], // sin sesión nunca se entrega la nómina
+    schoolLogo: v.schoolLogo, slepLogo: v.slepLogo, bgImage: v.bgImage || 'img/COLEGIO.jpg', loginImages: v.loginImages || [],
+    googleClientId: props.getProperty('GOOGLE_CLIENT_ID') || '', dominio: props.getProperty('DOMINIO') || 'andaliensur.cl'
+  };
+}
+
+function loginGoogle_(req) {
+  var g = verificarGoogleToken_(req.credential || req.idToken);
+  var u = usuarioPorEmail_(g.email);
+  if (!u) fail_('La cuenta ' + g.email + ' no está registrada en la nómina (Base_Maestra).', 'AUTH');
+  if (!u.active) fail_('La cuenta ' + g.email + ' no tiene acceso a Trayectoria Escolar.', 'AUTH');
+  var token = Utilities.getUuid() + Utilities.getUuid();
+  CacheService.getScriptCache().put('tray_s2_' + token, g.email, TRAY_SESSION_SEC);
+  auditar_(u, 'Ingreso', 'sesion', '', 'Con cuenta de Google');
+  return { token: token, user: u };
 }
 
 function doGet() {
-  return jsonOut_({ ok: true, service: 'mch-api-trayectoria', sharded: true, time: new Date().toISOString() });
+  return jsonOut_({ ok: true, service: 'mch-api-trayectoria', version: 2, time: new Date().toISOString() });
 }
 
 function doPost(e) {
   try {
     var req = JSON.parse(e.postData.contents);
-    var props = PropertiesService.getScriptProperties();
-
-    // ---------- ACCIONES PÚBLICAS (compatibles con apps/trayectoria) ----------
-    if (req.action === 'bootstrap') {
-      var users = leerUsuariosMaestra_();
-      return jsonOut_({
-        ok: true,
-        data: {
-          appName: 'Trayectoria Escolar',
-          appTagline: 'Colegio Marina de Chile',
-          soloGoogle: true,
-          roles: ['Administrador', 'Directivo', 'Convivencia', 'UTP', 'Equipo PIE', 'Docente', 'Asistente de la Educación'],
-          users: users.map(function (u) { return { id: String(u.id), name: u.name, role: u.role }; }),
-          schoolLogo: 'img/logo-colegio.png',
-          slepLogo: 'img/logo-slep.png',
-          bgImage: 'img/COLEGIO.jpg',
-          googleClientId: props.getProperty('GOOGLE_CLIENT_ID') || '',
-          dominio: props.getProperty('DOMINIO') || 'andaliensur.cl'
-        }
-      });
-    }
-
-    if (req.action === 'loginGoogle') {
-      var g = verificarGoogleToken_(req.credential || req.idToken);
-      var lista = leerUsuariosMaestra_();
-      var u = null;
-      for (var i = 0; i < lista.length; i++) {
-        if (String(lista[i].email || '').toLowerCase() === g.email) { u = lista[i]; break; }
-      }
-      if (!u) {
-        // Si está en @andaliensur.cl y es el dueño del script, darle acceso admin automático
-        var owner = String(Session.getEffectiveUser().getEmail() || '').trim().toLowerCase();
-        if (g.email === owner) {
-          u = { id: 'ADMIN_OWNER', name: g.name, email: g.email, role: 'Administrador', customRole: 'Administrador General', active: true, functions: ['acceso_total'], assignedCourses: [] };
-        } else {
-          fail_('Su correo (' + g.email + ') no está registrado en Base_Maestra (04_Funcionarios / 00_Permisos).', 'AUTH');
-        }
-      } else if (!u.name || u.name === g.email.split('@')[0]) {
-        u.name = g.name;
-      }
-      var token = Utilities.getUuid() + Utilities.getUuid();
-      CacheService.getScriptCache().put('tray_s_' + token, JSON.stringify(u), TRAY_SESSION_SEC);
-      return jsonOut_({ ok: true, data: { token: token, user: u } });
-    }
-
-    // ---------- ACCIONES CON SESIÓN ----------
+    if (req.action === 'bootstrap') return jsonOut_({ ok: true, data: bootstrap_() });
+    if (req.action === 'loginGoogle') return jsonOut_({ ok: true, data: loginGoogle_(req) });
     var user = autenticarSesionTray_(req);
-
-    if (req.action === 'logout') {
-      if (req.token) CacheService.getScriptCache().remove('tray_s_' + req.token);
-      return jsonOut_({ ok: true, data: {} });
-    }
-
-    if (req.action === 'me') {
-      return jsonOut_({ ok: true, data: { user: user } });
-    }
-
-    if (req.action === 'getAll') {
-      var allUsers = leerUsuariosMaestra_();
-      var allCourses = leerCursosMaestra_();
-      var allStudents = leerEstudiantesMaestra_();
-      var assigned = user.assignedCourses || [];
-      var isFull = (user.functions || []).indexOf('acceso_total') >= 0;
-      if (!isFull && assigned.length) {
-        allStudents = allStudents.filter(function (s) { return assigned.indexOf(s.curso) >= 0; });
-      }
-      var out = {
-        users: allUsers,
-        courses: allCourses,
-        students: allStudents,
-        me: user,
-        directorio: allUsers.map(function (x) { return { id: x.id, name: x.name, role: x.role, email: x.email }; }),
-        variables: {
-          appName: 'Trayectoria Escolar',
-          appTagline: 'Colegio Marina de Chile',
-          soloGoogle: true,
-          schoolLogo: 'img/logo-colegio.png',
-          slepLogo: 'img/logo-slep.png',
-          diasTotalesClases: 180,
-          aiConfigured: !!props.getProperty('GROQ_API_KEY')
-        }
-      };
-      REGISTROS_COLS.concat(PLANES_COLS).forEach(function (col) {
-        var rows = leerJsonShard_(col);
-        if (col === 'interventions') {
-          rows = rows.map(function (it) {
-            return puedeVerConfidencial_(user, it) ? it : {
-              id: it.id, studentId: it.studentId, studentName: it.studentName, date: it.date, type: it.type,
-              professional: it.professional, professionalId: it.professionalId, isPrivate: true, sharedWith: it.sharedWith || [],
-              background: '', agreements: [], restricted: true
-            };
-          });
-        }
-        out[col] = rows;
-      });
-      return jsonOut_({ ok: true, data: out });
-    }
-
-    if (req.action === 'getBoot') {
-      return jsonOut_({
-        ok: true,
-        data: { user: user, cursos: leerCursosMaestra_(), estudiantes: leerEstudiantesMaestra_(), serverTime: Date.now() }
-      });
-    }
-
-    if (req.action === 'getStudentDetail') {
-      var sid = String(req.studentId || '');
-      if (!sid) fail_('Falta studentId.', 'BAD_REQUEST');
-      var porEst = function (x) { return String(x.studentId) === sid; };
-      return jsonOut_({
-        ok: true,
-        data: {
-          interventions: leerJsonShard_('interventions', porEst).map(function (it) {
-            return puedeVerConfidencial_(user, it) ? it : { id: it.id, studentId: it.studentId, date: it.date, type: it.type, professional: it.professional, isPrivate: true, restricted: true };
-          }),
-          nursings: leerJsonShard_('nursings', porEst),
-          observations: leerJsonShard_('observations', porEst),
-          evidences: leerJsonShard_('evidences', porEst),
-          reports: leerJsonShard_('reports', porEst),
-          studentPlans: leerJsonShard_('studentPlans', porEst)
-        }
-      });
-    }
-
-    if (req.action === 'getChanges') {
-      var since = Number(req.since) || 0;
-      var reciente = function (x) { return (Number(x.updatedAt) || 0) > since; };
-      var cambios = {};
-      REGISTROS_COLS.concat(PLANES_COLS).forEach(function (col) {
-        var rows = leerJsonShard_(col, reciente);
-        if (rows.length) cambios[col] = rows;
-      });
-      return jsonOut_({ ok: true, data: { serverTime: Date.now(), changes: cambios } });
-    }
-
-    if (req.action === 'save') {
-      if (req.col === 'students') return jsonOut_({ ok: true, data: guardarEstudianteMaestra_(req.data || {}, !!req.merge) });
-      if (req.col === 'variables') return jsonOut_({ ok: true, data: req.data || {} });
-      var saved = guardarJsonShard_(req.col, req.data || {}, !!req.merge);
-      return jsonOut_({ ok: true, data: saved });
-    }
-
-    if (req.action === 'remove') {
-      return jsonOut_({ ok: true, data: eliminarJsonShard_(req.col, req.id) });
-    }
-
-    if (req.action === 'batch') {
-      var ops = req.ops || [];
-      ops.forEach(function (op) {
-        if (op.col === 'students') guardarEstudianteMaestra_(op.data || {}, !!op.merge);
-        else guardarJsonShard_(op.col, Object.assign({}, op.data || {}, { id: op.id }), !!op.merge);
-      });
-      return jsonOut_({ ok: true, data: { saved: ops.length } });
-    }
-
-    if (req.action === 'getAudit') {
-      return jsonOut_({ ok: true, data: { rows: [], total: 0 } });
-    }
-
-    fail_('Acción desconocida en api-trayectoria: ' + req.action, 'UNKNOWN_ACTION');
+    var fn = Object.prototype.hasOwnProperty.call(ACCIONES_TRAY, req.action) ? ACCIONES_TRAY[req.action] : null;
+    if (!fn) fail_('Esta función todavía no está disponible en la plataforma nueva (' + String(req.action).slice(0, 40) + ').', 'NO_MIGRADA');
+    return jsonOut_({ ok: true, data: fn(req, user) });
   } catch (err) {
+    if (!err.code) console.error(err);
     return jsonOut_({ ok: false, error: err.message, code: err.code || 'ERROR' });
   }
 }
