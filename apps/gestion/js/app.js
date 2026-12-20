@@ -92,6 +92,15 @@ function renderTools(enDoc, nPend) {
     pb.title = nPend ? `${nPend} acción${nPend === 1 ? '' : 'es'} pendiente${nPend === 1 ? '' : 's'}` : 'Sin acciones pendientes';
     pb.setAttribute('aria-label', pb.title);
   } else if (pb) pb.remove();
+  let pl = $('#plan-btn'); // Planificación (dotación y horarios): página aparte; el servidor decide el acceso (PLANIFICACION_CORREOS)
+  if (!enDoc && adm()) {
+    if (!pl) {
+      pl = document.createElement('a'); pl.id = 'plan-btn'; pl.className = 'ibtn'; pl.href = '../planificacion/'; pl.target = '_top';
+      pl.title = 'Planificación (dotación, horarios y carga)'; pl.setAttribute('aria-label', pl.title);
+      pl.innerHTML = '<span class="ic"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18M8 14h3M8 18h3M14 14h2"/></svg></span>';
+      tools.insertBefore(pl, tools.querySelector('a[href="#config"]'));
+    }
+  } else if (pl) pl.remove();
 }
 function render(fondo) {
   const a = document.activeElement; // una actualización de fondo (sincronización) no debe pisar lo que se está escribiendo en línea

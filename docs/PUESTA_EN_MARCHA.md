@@ -43,3 +43,12 @@ Ojo: con la nómina importada, toda persona con correo institucional puede entra
 ## 5. Probar
 - Entra a Trayectoria con cuentas de distintos perfiles (jefe, PIE, convivencia, funcionario) y revisa qué ve cada una.
 - Sin servidor, la v2 se puede revisar con datos ficticios agregando `?demo=1` a la dirección.
+
+## 6. Planificación (dotación, horarios y entrega de carga)
+Módulo aparte en `/planificacion/`. Se abre desde Gestión con el ícono de calendario de la barra superior (solo administradores) y usa la misma sesión de Google de la plataforma. Los datos van a pestañas ocultas `plan<año>_<colección>` de la hoja de Gestión (Gestion_2026).
+
+1. En el proyecto **api-gestion** → Configuración del proyecto → Propiedades del script, agrega `PLANIFICACION_CORREOS` con los correos autorizados, separados por coma. Esa cuenta también debe poder entrar a Gestión.
+2. Publica una **nueva versión** de api-gestion (Implementar → Gestionar implementaciones → editar → Nueva versión).
+3. Entra a la plataforma → Gestión → ícono de calendario. En «Año, respaldo y plataforma» debería decir conectado. Sin permiso o sin la versión nueva, el módulo funciona igual, pero guarda solo en ese navegador.
+
+La sesión de Google dura una hora: si vence, vuelve a la plataforma, entra de nuevo y abre Planificación desde Gestión en la misma pestaña. Los cambios hechos mientras tanto quedan en el navegador y se suben al reconectar.

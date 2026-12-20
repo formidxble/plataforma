@@ -233,6 +233,7 @@ function doPost(e) {
     var req = JSON.parse(e.postData.contents || '{}');
     var u = autenticar_(req.token);
     if (!u.ok) return json_(u);
+    if (esAccionPlan_(req.action)) return json_(planificacion_(req, u)); // Planificacion.gs
     var res = procesar_(req, u);
     registrarAcceso_(u, 'GitHub Pages');
     return json_(conAccesos_(res, req, u));

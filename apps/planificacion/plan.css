@@ -1,0 +1,148 @@
+/*!
+ * Planificación UTP · módulo de la Plataforma del Colegio Marina de Chile.
+ * Usa base.css (estilos comunes sobre ../marca/mch.css) y agrega solo lo propio de este módulo.
+ */
+.pl-sp { flex: 1; }
+.pl-estado { display: flex; align-items: center; gap: var(--space-xs); margin: 0; font-size: var(--text-sm); color: var(--color-shell-ink); }
+.pl-estado .ico { width: 1rem; height: 1rem; flex: none; }
+.pl-aviso-int { margin: 0; font-size: var(--text-xs); color: var(--color-shell-muted); line-height: 1.35; }
+.span-2 { grid-column: 1 / -1; }
+.input--sm { min-height: 2rem; padding-block: 0.15rem; font-size: var(--text-sm); }
+.pl-filtros { display: flex; flex-wrap: wrap; gap: var(--space-sm); align-items: end; margin-bottom: var(--space-sm); }
+.pl-filtros .field { flex: 1 1 16rem; }
+.pl-grid6 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-sm); }
+@media (min-width: 48rem) { .pl-grid6 { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+.pl-bloq { display: grid; grid-template-columns: 1.2fr 0.8fr 0.8fr 2fr auto; gap: var(--space-xs); align-items: center; }
+@media (max-width: 40rem) { .pl-bloq { grid-template-columns: 1fr 1fr; } }
+.pl-cursos-chk { display: grid; grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr)); gap: 0.15rem var(--space-sm); max-height: 15rem; overflow: auto; padding: 0.25rem; }
+.pl-tabla-doc td { vertical-align: middle; }
+
+/* listas */
+.pl-lista { margin: 0; padding: 0; list-style: none; display: grid; gap: 0.35rem; font-size: var(--text-sm); }
+.pl-lista li { display: flex; gap: var(--space-xs); align-items: baseline; flex-wrap: wrap; }
+.pl-lista--sm { font-size: var(--text-xs); }
+.pl-lista--alerta { padding: var(--space-sm); border-radius: var(--radius-card); background: var(--tone-proto-soft); margin-bottom: var(--space-sm); }
+.pl-scroll { max-height: 22rem; overflow: auto; padding-right: 0.25rem; }
+.pl-pasos { margin: 0; padding: 0; list-style: none; display: grid; gap: 0.35rem; counter-reset: paso; }
+.pl-pasos li { display: flex; align-items: center; gap: var(--space-xs); }
+.pl-pasos li .ico { color: var(--color-muted); flex: none; }
+.pl-pasos li.is-ok .ico { color: var(--tone-conv-ink); }
+.pl-pasos li.is-ok .link-btn { color: var(--color-muted); text-decoration: line-through; }
+.pl-avisos { display: grid; gap: var(--space-xs); }
+
+/* matriz de asignación (hoja SR) */
+.pl-sr-wrap { max-height: 72vh; }
+.pl-sr { font-size: var(--text-sm); }
+.pl-sr th { position: sticky; top: 0; z-index: 2; background: var(--color-paper-2); white-space: nowrap; }
+.pl-sr .pl-sr__curso { position: sticky; left: 0; z-index: 1; background: var(--color-paper-2); white-space: nowrap; }
+.pl-sr__c { min-width: 6.5rem; vertical-align: top; padding: 0.2rem !important; }
+.pl-sr__a { display: grid; grid-template-columns: 1fr auto; gap: 0 0.35rem; width: 100%; margin-bottom: 0.2rem; padding: 0.2rem 0.35rem; border: 1px solid var(--color-rule); border-radius: 6px; background: var(--color-paper); color: var(--color-ink); font: inherit; font-size: var(--text-xs); text-align: left; cursor: pointer; }
+.pl-sr__a:hover { border-color: var(--color-accent); }
+.pl-sr__a.is-sin { background: var(--tone-warn-soft); border-color: var(--tone-warn-ink); }
+.pl-sr__a.is-vac { background: var(--tone-neutral-soft); font-style: italic; }
+.pl-sr__a .num { font-weight: 600; }
+.pl-sr__n { grid-column: 1 / -1; color: var(--color-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pl-sr__mas { width: 100%; border: 1px dashed var(--color-rule); border-radius: 6px; background: transparent; color: var(--color-muted); cursor: pointer; line-height: 1.2; opacity: 0.45; }
+.pl-sr__c:hover .pl-sr__mas, .pl-sr__mas:focus-visible { opacity: 1; }
+td[data-level="high"] { color: var(--tone-proto-ink); font-weight: 700; }
+tr.is-muted > td, tr.is-muted > th { color: var(--color-muted); }
+
+/* grilla del horario por curso */
+.pl-hgrid-wrap { display: grid; gap: var(--space-md); margin-top: var(--space-sm); }
+@media (min-width: 75rem) { .pl-hgrid-wrap { grid-template-columns: minmax(0, 1fr) 20rem; align-items: start; } }
+.pl-hgrid { overflow-x: auto; }
+.pl-hside { display: grid; gap: var(--space-sm); position: sticky; top: var(--space-md); max-height: calc(100dvh - 2rem); overflow: auto; }
+.pl-hside h3 { margin: 0; font-size: var(--text-base); }
+.pl-grid { width: 100%; border-collapse: separate; border-spacing: 3px; table-layout: fixed; }
+.pl-grid th { font-size: var(--text-sm); font-weight: 600; color: var(--color-heading); padding: 0.25rem; }
+.pl-grid .pl-grid__h { width: 5.5rem; text-align: left; vertical-align: middle; }
+.pl-grid .pl-grid__h .cell-sub { display: block; font-weight: 400; font-size: var(--text-xs); }
+.pl-grid__sep td { text-align: center; font-size: var(--text-xs); color: var(--color-muted); background: var(--color-paper-3, var(--color-paper-2)); border-radius: 4px; padding: 0.1rem; }
+.pl-cell { position: relative; height: 3.4rem; padding: 0.3rem 0.4rem; border-radius: 8px; border: 1px dashed var(--color-rule); background: var(--color-paper); vertical-align: top; cursor: pointer; font-size: var(--text-xs); line-height: 1.25; overflow: hidden; }
+.pl-cell:hover { border-color: var(--color-accent); }
+.pl-cell--s { border: 1px solid transparent; background: var(--tone-neutral-soft); color: var(--tone-neutral-ink); }
+.pl-cell--s[data-tone] { background: var(--tone-soft, var(--tone-neutral-soft)); }
+.pl-cell[data-tone="conv"] { --tone-soft: var(--tone-conv-soft); color: var(--tone-conv-ink); }
+.pl-cell[data-tone="proto"] { --tone-soft: var(--tone-proto-soft); color: var(--tone-proto-ink); }
+.pl-cell[data-tone="pie"] { --tone-soft: var(--tone-pie-soft); color: var(--tone-pie-ink); }
+.pl-cell[data-tone="obs"] { --tone-soft: var(--tone-obs-soft); color: var(--tone-obs-ink); }
+.pl-cell[data-tone="enf"] { --tone-soft: var(--tone-enf-soft); color: var(--tone-enf-ink); }
+.pl-cell[data-tone="plan"] { --tone-soft: var(--tone-plan-soft); color: var(--tone-plan-ink); }
+.pl-cell[data-tone="warn"] { --tone-soft: var(--tone-warn-soft); color: var(--tone-warn-ink); }
+.pl-cell__t { display: block; font-weight: 600; font-size: var(--text-sm); color: var(--color-ink); }
+.pl-cell__m { display: block; color: var(--color-ink-2); }
+.pl-cell__d { display: block; color: inherit; opacity: 0.85; }
+.pl-cell__x { position: absolute; top: 0.2rem; right: 0.25rem; display: inline-flex; align-items: center; gap: 2px; font-weight: 700; color: var(--tone-proto-ink); }
+.pl-cell__x .ico, .pl-pin { width: 0.85rem; height: 0.85rem; vertical-align: -2px; margin-right: 2px; }
+.pl-cell.is-ok { background: var(--tone-conv-soft); border-style: solid; border-color: var(--tone-conv-ink); }
+.pl-cell.is-aviso { background: var(--tone-warn-soft); border-color: var(--tone-warn-ink); }
+.pl-cell.is-no { background: repeating-linear-gradient(135deg, var(--color-paper), var(--color-paper) 6px, var(--color-paper-2) 6px, var(--color-paper-2) 12px); cursor: not-allowed; }
+.pl-cell.is-mask { background: var(--color-paper-2); border-style: solid; color: var(--color-muted); }
+.pl-cell.is-choque { outline: 2px solid var(--tone-proto-ink); outline-offset: -2px; }
+.pl-cell.is-sel { outline: 3px solid var(--color-accent); outline-offset: -3px; }
+.pl-cell.is-texto { background: var(--color-paper-2); font-style: italic; }
+.pl-grid--t .pl-cell { cursor: default; height: auto; min-height: 2.6rem; }
+.pl-grid--t .pl-cell--v { border-color: transparent; background: transparent; }
+.pl-grid--t .pl-cell--s[data-k="clase"] { background: var(--tone-obs-soft); color: var(--tone-obs-ink); }
+.pl-grid--t .pl-cell--s:not([data-k="clase"]) { background: var(--tone-warn-soft); color: var(--tone-warn-ink); }
+.pl-grid--t .pl-cell--s[data-k="bloqueo"] { background: var(--color-paper-2); color: var(--color-muted); }
+.pl-grid--t hr { border: 0; border-top: 1px solid currentColor; opacity: 0.4; margin: 0.2rem 0; }
+
+/* panel lateral: por ubicar */
+.pl-pends { margin: 0; padding: 0; list-style: none; display: grid; gap: 0.3rem; }
+.pl-pend { padding: 0.35rem 0.5rem; border-radius: 8px; border-left: 4px solid var(--tone-ink, var(--tone-neutral-ink)); background: var(--color-paper-2); font-size: var(--text-sm); }
+.pl-pend[data-tone="conv"] { --tone-ink: var(--tone-conv-ink); } .pl-pend[data-tone="proto"] { --tone-ink: var(--tone-proto-ink); } .pl-pend[data-tone="pie"] { --tone-ink: var(--tone-pie-ink); }
+.pl-pend[data-tone="obs"] { --tone-ink: var(--tone-obs-ink); } .pl-pend[data-tone="enf"] { --tone-ink: var(--tone-enf-ink); } .pl-pend[data-tone="plan"] { --tone-ink: var(--tone-plan-ink); } .pl-pend[data-tone="warn"] { --tone-ink: var(--tone-warn-ink); }
+.pl-pend.is-sel { outline: 2px solid var(--color-accent); background: var(--color-accent-soft); }
+.pl-pend.is-exceso { background: var(--tone-proto-soft); }
+.pl-pend__b { display: flex; width: 100%; justify-content: space-between; gap: var(--space-xs); border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; padding: 0; }
+.pl-len { margin-top: 0.3rem; }
+.pl-det { padding: var(--space-sm); border-radius: var(--radius-card); border: 1px solid var(--color-rule); background: var(--color-paper); display: grid; gap: var(--space-xs); }
+.pl-det h3 { margin: 0; }
+
+.pl-progreso { position: fixed; inset: 0; z-index: 250; display: grid; place-content: center; justify-items: center; gap: var(--space-sm); background: var(--color-scrim); color: var(--color-paper); font-weight: 600; text-align: center; }
+.pl-progreso p { margin: 0; padding: var(--space-xs) var(--space-md); border-radius: var(--radius-card); background: var(--color-ink); max-width: 30rem; }
+
+/* documentos (horario docente, entrega de carga): hoja carta blanca como los PDF de la plataforma */
+.pl-doc-wrap { overflow-x: auto; padding: var(--space-md); background: var(--color-paper-2); border-radius: var(--radius-card); margin-top: var(--space-sm); }
+.pl-doc { width: 21.59cm; max-width: 100%; min-height: 20cm; margin: 0 auto; padding: 1.3cm 1.4cm; box-shadow: var(--shadow-lift, 0 2px 12px rgb(0 0 0 / 0.12)); }
+.pl-doc .doc-title { font-size: 13.5pt; }
+.pl-doc-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-items: start; }
+.pl-doc-cols > table { margin-bottom: 8px; }
+.pl-doc .pl-doc-nl td:last-child { text-align: right; width: 22%; font-family: var(--font-doc); }
+.pl-doc .table-wrap { overflow: visible; }
+.pl-doc .pl-grid { border-spacing: 0; border-collapse: collapse; font-family: var(--font-doc); }
+.pl-doc .pl-grid th, .pl-doc .pl-grid td { border: 1px solid var(--doc-rule); border-radius: 0; color: var(--doc-ink); font-size: 7.5pt; padding: 2px 3px; }
+.pl-doc .pl-grid thead th { background: var(--doc-fill); text-align: center; }
+.pl-doc .pl-grid .pl-grid__h { width: 1.6cm; text-align: center; font-family: var(--font-doc); }
+.pl-doc .pl-cell { height: auto; min-height: 0; background: var(--doc-paper) !important; color: var(--doc-ink) !important; text-align: center; vertical-align: middle; }
+.pl-doc .pl-cell__t { font-size: 7.5pt; color: var(--doc-ink); }
+.pl-doc .pl-cell--s:not([data-k="clase"]) { background: var(--doc-fill) !important; font-style: italic; }
+.pl-doc .pl-cell.is-choque { outline: 2px solid var(--doc-alert); }
+.pl-doc-asis { margin-top: 6px; }
+.pl-doc-nota { font-size: 8.5pt; color: var(--doc-muted); }
+.pl-doc-otras { min-height: 1.6cm; white-space: pre-wrap; }
+.pl-firmas { display: flex; justify-content: space-around; gap: 1cm; margin-top: 1.6cm; text-align: center; font-size: 9pt; page-break-inside: avoid; }
+.pl-firmas > div { flex: 1; max-width: 6cm; }
+.pl-firmas__l { display: block; border-top: 1px solid var(--doc-ink); margin-bottom: 3px; }
+
+/* impresión: solo el documento elegido */
+#pl-print { display: none; }
+@media print {
+  @page { size: letter; margin: 1cm; }
+  body.is-printing > *:not(#pl-print) { display: none !important; }
+  body.is-printing #pl-print { display: block; }
+  #pl-print .pl-doc { width: auto; min-height: 0; padding: 0; box-shadow: none; page-break-after: always; break-after: page; }
+  #pl-print .pl-doc:last-child { page-break-after: auto; break-after: auto; }
+  #pl-print .pl-grid tr, #pl-print .doc-table tr { page-break-inside: avoid; }
+  body:not(.is-printing) .pl-doc-wrap { padding: 0; background: none; }
+}
+
+/* selector con flechas (curso, docente, espacio) en una sola línea */
+.toolbar > .row-actions:first-child { flex-wrap: nowrap; flex: 1 1 22rem; max-width: 36rem; }
+.toolbar > .row-actions:first-child > select.input { flex: 1 1 auto; width: auto; min-width: 0; }
+.toolbar > select.input { width: auto; min-width: 16rem; }
+.pl-sr__c { min-width: 7.5rem; }
+.pl-sr__a > span:first-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pl-sr__mas { display: block; height: 1rem; padding: 0; font-size: 0.75rem; line-height: 1; }
+@media (max-width: 40rem) { .pl-hgrid .pl-grid { min-width: 560px; } }

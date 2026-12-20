@@ -15,8 +15,10 @@ class Hoja {
   getLastColumn() { return Math.max(0, ...this.v.map((f) => f.length)); }
   getMaxRows() { return Math.max(1000, this.v.length); }
   getMaxColumns() { return Math.max(26, this.getLastColumn()); }
-  insertColumnsAfter() {} insertRowsAfter() {} setFrozenRows() {}
+  insertColumnsAfter() {} insertRowsAfter() {} setFrozenRows() {} hideSheet() { this.oculta = true; }
+  getName() { return this.nombre; }
   deleteRow(r) { this.v.splice(r - 1, 1); }
+  deleteRows(r, n) { this.v.splice(r - 1, n); }
   appendRow(f) { this.v.push(f.map(String)); }
   getDataRange() { Hoja.lecturas++; return this.getRange(1, 1, Math.max(1, this.getLastRow()), Math.max(1, this.getLastColumn())); }
   getRange(r, c, h = 1, w = 1) {
@@ -42,10 +44,11 @@ class Hoja {
 }
 Hoja.lecturas = 0; // lecturas completas de pestañas: sirve para comprobar la caché
 class Libro {
-  constructor(id, hojas) { this.id = id; this.h = Object.fromEntries(Object.entries(hojas).map(([k, f]) => [k, new Hoja(f)])); }
+  constructor(id, hojas) { this.id = id; this.h = Object.fromEntries(Object.entries(hojas).map(([k, f]) => [k, Object.assign(new Hoja(f), { nombre: k })])); }
   getId() { return this.id; }
   getSheetByName(n) { return this.h[n] || null; }
-  insertSheet(n) { return (this.h[n] = new Hoja()); }
+  getSheets() { return Object.values(this.h); }
+  insertSheet(n) { return (this.h[n] = Object.assign(new Hoja(), { nombre: n })); }
 }
 
 function montar(api) {
@@ -585,7 +588,7 @@ function montarGestion({ conMaestra = true } = {}) {
     G: new Libro("G", { usuarios: [["email", "rol", "nombre", "func_id"], ["admin@andaliensur.cl", "admin", "Admin", ""]] }),
     M: new Libro("M", { "04_Funcionarios": [FUNC, ["F05", "Agregada", "Desde Trayectoria", "", "", "otra@andaliensur.cl", "", "", ""]] }),
   };
-  const props = { REV: "10", EXTERNO: "1", GESTION_BD_ORIGEN_ID: "ORIG", ...(conMaestra ? { MAESTRA_SHEET_ID: "M" } : {}) };
+  const props = { REV: "10", EXTERNO: "1", GESTION_BD_ORIGEN_ID: "ORIG", GOOGLE_CLIENT_ID: "cid", PLANIFICACION_CORREOS: "utp@andaliensur.cl, admin@andaliensur.cl", ...(conMaestra ? { MAESTRA_SHEET_ID: "M" } : {}) };
   const ctx = vm.createContext({
     console: { log() {}, error() {} },
     SpreadsheetApp: { openById: (id) => libros[id], getActiveSpreadsheet: () => libros.G, flush() {} },
@@ -593,9 +596,12 @@ function montarGestion({ conMaestra = true } = {}) {
     CacheService: { getScriptCache: () => ({ get: () => null, put() {}, remove() {}, removeAll() {} }) },
     LockService: { getScriptLock: () => ({ waitLock() {}, tryLock: () => true, releaseLock() {} }) },
     Logger: { log() {} },
-    Utilities: { getUuid: randomUUID },
+    Utilities: { getUuid: randomUUID, DigestAlgorithm: { SHA_256: 1 }, computeDigest: (_, s) => createHash("sha256").update(s).digest(), base64EncodeWebSafe: (b) => b.toString("base64url"), formatDate: () => "2026-12-20" },
+    Session: { getScriptTimeZone: () => "America/Santiago", getEffectiveUser: () => ({ getEmail: () => "admin@andaliensur.cl" }) },
+    UrlFetchApp: { fetch: (u) => { const email = decodeURIComponent(u.split("id_token=")[1]); return { getResponseCode: () => 200, getContentText: () => JSON.stringify({ email, email_verified: "true", exp: Math.floor(Date.now() / 1000) + 3000, aud: "cid", iss: "https://accounts.google.com" }) }; } },
+    ContentService: { createTextOutput: (s) => ({ setMimeType: () => s }), MimeType: { JSON: 1 } },
   });
-  ["apps/api-gestion/ImportarGestionBD.gs", "apps/api-gestion/Code.gs"].forEach((f) => vm.runInContext(leer(f), ctx, { filename: f }));
+  ["apps/api-gestion/ImportarGestionBD.gs", "apps/api-gestion/Planificacion.gs", "apps/api-gestion/Code.gs"].forEach((f) => vm.runInContext(leer(f), ctx, { filename: f }));
   const filas = (libro, hoja) => { const [h, ...r] = libros[libro].h[hoja].v; return r.filter((x) => x[0]).map((x) => Object.fromEntries(h.map((c, i) => [c, x[i] ?? ""]))); };
   return { libros, props, ctx, filas };
 }
@@ -649,4 +655,45 @@ test("importación Gestión-BD: lo editado en la plataforma nueva se conserva y 
   o.find((x) => x[0] === "F01")[6] = "1";
   g.ctx.importarGestion_(false);
   assert.equal(g.filas("M", "04_Funcionarios").find((x) => x.id === "F01")._del, "1");
+});
+
+// ── Planificación (api-gestion/Planificacion.gs) ──
+const planPost = (g, email, body) => JSON.parse(g.ctx.doPost({ postData: { contents: JSON.stringify({ token: email, ...body }) } }));
+
+test("planificación: solo correos de PLANIFICACION_CORREOS, aunque tengan cuenta en Gestión", () => {
+  const g = montarGestion();
+  g.libros.G.h.usuarios.v.push(["edit@andaliensur.cl", "editor", "Editor", ""]);
+  const no = planPost(g, "edit@andaliensur.cl", { action: "planAnios", anio: 2027 });
+  assert.equal(no.ok, false); assert.equal(no.code, "PLAN");
+  const si = planPost(g, "admin@andaliensur.cl", { action: "planAnios", anio: 2027 });
+  assert.equal(si.ok, true); assert.deepEqual(si.data.anios, []);
+  const sinCuenta = planPost(g, "utp@andaliensur.cl", { action: "planAnios", anio: 2027 });
+  assert.equal(sinCuenta.ok, false, "sin cuenta en Gestión no entra"); assert.equal(sinCuenta.code, 403);
+});
+
+test("planificación: guarda, actualiza, borra y reemplaza por año en pestañas ocultas", () => {
+  const g = montarGestion();
+  const largo = "x".repeat(100000);
+  let r = planPost(g, "admin@andaliensur.cl", { action: "planBatch", anio: 2027, ops: [
+    { col: "docentes", id: "D1", data: { nombre: "=Ana", horas: { srTit: 30 } } },
+    { col: "docentes", id: "D2", data: { nombre: "Bruno", nota: largo } },
+    { col: "cursos", id: "1BA", data: { nombre: "1° Básico A" } }] });
+  assert.equal(r.ok, true); assert.equal(r.data.n, 3);
+  const h = g.libros.G.h.plan2027_docentes;
+  assert.ok(h.oculta, "la pestaña queda oculta"); assert.deepEqual(h.v[0], ["id", "actualizado", "datos (JSON)"]);
+  r = planPost(g, "admin@andaliensur.cl", { action: "planBatch", anio: 2027, ops: [{ col: "docentes", id: "D1", data: { nombre: "Ana Pérez" } }, { col: "cursos", id: "1BA", del: true }] });
+  const todo = planPost(g, "admin@andaliensur.cl", { action: "planGetAll", anio: 2027 }).data;
+  assert.deepEqual(todo.docentes.map((d) => d.id).sort(), ["D1", "D2"]);
+  assert.equal(todo.docentes.find((d) => d.id === "D1").nombre, "Ana Pérez", "actualiza en la misma fila");
+  assert.equal(todo.docentes.find((d) => d.id === "D2").nota.length, 100000, "JSON largo en varias celdas");
+  assert.deepEqual(todo.cursos, []); assert.deepEqual(todo.sesiones, []);
+  assert.deepEqual(planPost(g, "admin@andaliensur.cl", { action: "planAnios" }).data.anios, [2027]);
+  r = planPost(g, "admin@andaliensur.cl", { action: "planReplaceAll", anio: 2028, col: "docentes", docs: [{ id: "D9", nombre: "Nueva" }] });
+  assert.equal(r.ok, true);
+  assert.deepEqual(planPost(g, "admin@andaliensur.cl", { action: "planGetAll", anio: 2028 }).data.docentes.map((d) => d.id), ["D9"]);
+  assert.equal(planPost(g, "admin@andaliensur.cl", { action: "planGetAll", anio: 2027 }).data.docentes.length, 2, "otro año no cambia");
+  const mal = planPost(g, "admin@andaliensur.cl", { action: "planBatch", anio: 2027, ops: [{ col: "usuarios", id: "x", data: {} }] });
+  assert.equal(mal.ok, false); assert.equal(mal.code, "PLAN");
+  assert.equal(planPost(g, "admin@andaliensur.cl", { action: "planGetAll", anio: 1999 }).code, "PLAN");
+  assert.equal(g.libros.G.h.usuarios.v.length, 2, "no toca otras pestañas");
 });
