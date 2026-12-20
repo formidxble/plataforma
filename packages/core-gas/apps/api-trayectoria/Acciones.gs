@@ -114,7 +114,8 @@ function prop_(k, def) { return PropertiesService.getScriptProperties().getPrope
 function dominio_() { return String(prop_('DOMINIO', 'andaliensur.cl')).toLowerCase(); }
 function nombreRemitente_() { return prop_('NOMBRE_REMITENTE', 'Trayectoria Escolar'); }
 function correoContacto_() { return prop_('CORREO_CONTACTO', duenio_()); }
-var LOGO_CORREO_DEFAULT_ = prop_('LOGO_CORREO_URL', 'https://plataforma.colegiomarinadechile.cl/trayectoria/img/logo-colegio.png');
+/** Se calcula al usarse: Apps Script puede cargar este archivo antes que Code.gs. */
+function logoCorreo_() { return prop_('LOGO_CORREO_URL', 'https://plataforma.colegiomarinadechile.cl/trayectoria/img/logo-colegio.png'); }
 
 // =====================================================================
 // FUNCIONES REESCRITAS PARA EL MODELO NUEVO
@@ -172,11 +173,11 @@ function file_(req, u) {
   return { base64: Utilities.base64Encode(blob.getBytes()), mimeType: blob.getContentType() || mt, fileName: ev.fileName || f.getName(), url: f.getUrl() };
 }
 
-var COLS_RESPALDO = REGISTROS_COLS.concat(PLANES_COLS);
+function colsRespaldo_() { return REGISTROS_COLS.concat(PLANES_COLS); }
 function exportarTodo_(req, u) {
   if (!esAdminT_(u)) fail_('Solo un administrador puede descargar el respaldo completo');
   var out = { formato: 'trayectoria-escolar-respaldo', version: 2, fecha: Utilities.formatDate(new Date(), 'America/Santiago', "yyyy-MM-dd'T'HH:mm"), por: u.name, colecciones: {} };
-  COLS_RESPALDO.forEach(function (c) { out.colecciones[c] = leerJsonShard_(c); });
+  colsRespaldo_().forEach(function (c) { out.colecciones[c] = leerJsonShard_(c); });
   out.colecciones.variables = [Object.assign({ id: 'main' }, leerVariables_())];
   out.colecciones.students = leerEstudiantesMaestra_();
   out.colecciones.users = leerUsuariosMaestra_();
@@ -208,7 +209,7 @@ function restaurarTodo_(req, u) {
       res[col] = { nuevos: 0, actualizados: 1, omitidos: 0 };
       return;
     }
-    if (COLS_RESPALDO.indexOf(col) < 0) return;
+    if (colsRespaldo_().indexOf(col) < 0) return;
     conLock_(function () {
       var actual = {}, docs = [], r2 = { nuevos: 0, actualizados: 0, omitidos: 0 };
       leerJsonShard_(col).forEach(function (d) { actual[String(d.id)] = d; });
@@ -336,7 +337,7 @@ function import_(req, u) {
   if (!tiene_(u, 'gestionar_usuarios')) fail_('Solo un administrador puede importar datos');
   var col = req.col;
   if (col === 'users' || col === 'courses') return { saved: 0, nuevos: 0, completados: 0, iguales: (req.docs || []).length, omitido: 'Los funcionarios y los cursos se administran en Base_Maestra.' };
-  if (col !== 'students' && col !== 'variables' && COLS_RESPALDO.indexOf(col) < 0) fail_('Colección no válida: ' + col, 'INVALID_COL');
+  if (col !== 'students' && col !== 'variables' && colsRespaldo_().indexOf(col) < 0) fail_('Colección no válida: ' + col, 'INVALID_COL');
   if (req.modo === 'complementar') return conLock_(function () { return importComplementar_(req, u); });
   var docs = (req.docs || []).map(function (d) { return Object.assign({}, d); });
   return conLock_(function () {
@@ -362,7 +363,7 @@ function notificarAcceso_(req, u) {
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) fail_('El funcionario no tiene un correo válido');
   var texto = String(req.mensaje || '');
   if (texto.indexOf('{CLAVE}') >= 0) fail_('El ingreso es solo con la cuenta de Google @' + dominio_() + ': quite {CLAVE} del mensaje.');
-  var images = {}, logo = imageBlob_(req.logoUrl || LOGO_CORREO_DEFAULT_, 'logo'), slep = imageBlob_(req.slepUrl, 'slep');
+  var images = {}, logo = imageBlob_(req.logoUrl || logoCorreo_(), 'logo'), slep = imageBlob_(req.slepUrl, 'slep');
   if (logo) images.logo = logo;
   if (slep) images.slep = slep;
   var html = emailHtml_(texto, { pageUrl: req.pageUrl, appName: req.appName || 'Trayectoria Escolar', tagline: req.tagline || 'Colegio Marina de Chile', nombre: target.name, logo: !!logo, slep: !!slep });
@@ -1513,7 +1514,7 @@ function enviarEntrevistaCorreo_(req, u) {
   const texto = String(req.texto || '').trim();
   if (!texto) fail_('El correo no tiene texto');
   const images = {};
-  const logo = imageBlob_(req.logoUrl || LOGO_CORREO_DEFAULT_, 'logo');
+  const logo = imageBlob_(req.logoUrl || logoCorreo_(), 'logo');
   if (logo) images.logo = logo;
   const html = emailHtml_(texto, { pageUrl: '', appName: 'Trayectoria Escolar', tagline: 'Colegio Marina de Chile', subtitulo: 'Información sobre su entrevista', nombre: String(req.nombre || ''), logo: !!logo, slep: false, noResponder: true });
   const plano = texto.replace(/\[\[cita\|(.*?)\|(.*?)\]\]/g, 'Fecha: $1 - Hora: $2 h').replace(/\*\*/g, '') + '\n\n--\nNO RESPONDA ESTE CORREO: es un mensaje automático, solo de información. Para comunicarse, hágalo directamente con el colegio.';
@@ -1677,7 +1678,7 @@ function notificarAsignacion_(req, u) {
   const email = String(target.email || '').trim();
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) fail_('El funcionario ' + target.name + ' no tiene correo registrado. La tarea quedó asignada, pero no se envió aviso.');
   const images = {};
-  const logo = imageBlob_(req.logoUrl || LOGO_CORREO_DEFAULT_, 'logo'), slep = imageBlob_(req.slepUrl, 'slep');
+  const logo = imageBlob_(req.logoUrl || logoCorreo_(), 'logo'), slep = imageBlob_(req.slepUrl, 'slep');
   if (logo) images.logo = logo;
   if (slep) images.slep = slep;
   const html = emailHtml_(String(req.mensaje || ''), { pageUrl: req.pageUrl, appName: req.appName || 'Trayectoria Escolar', tagline: req.tagline || 'Colegio Marina de Chile', logo: !!logo, slep: !!slep, subtitulo: 'Tiene una tarea pendiente' });

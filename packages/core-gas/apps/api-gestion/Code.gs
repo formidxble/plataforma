@@ -135,14 +135,16 @@ function cambioExterno_(ss, props) {
 }
 
 /**
- * Sirve la app (página "index" de este proyecto, que carga el código desde GitHub Pages).
- * Implementar como Aplicación web · Ejecutar como: Yo · Acceso: solo usuarios del dominio del colegio.
- * Así Google identifica a cada persona con su cuenta institucional y no hace falta Google Cloud.
+ * La app ahora vive en la plataforma (GitHub Pages) y usa este proyecto solo como API (doPost).
+ * Quien abra la URL antigua /exec, o un Google Sites que la incrustaba, llega a la plataforma.
  */
+var URL_PLATAFORMA = 'https://plataforma.colegiomarinadechile.cl/';
 function doGet() {
-  return HtmlService.createHtmlOutputFromFile('index').setTitle('Gestión · Colegio Marina de Chile')
+  return HtmlService.createHtmlOutput('<p style="font-family:sans-serif">Gestión ahora está en la plataforma del colegio: ' +
+      '<a href="' + URL_PLATAFORMA + '" target="_top">' + URL_PLATAFORMA + '</a></p>')
+    .setTitle('Gestión · Colegio Marina de Chile')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1')
-    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL); // permite incrustarla en el Google Sites del colegio
+    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
 }
 
 function urlApp_() { try { return ScriptApp.getService().getUrl() || ''; } catch (e) { return ''; } }

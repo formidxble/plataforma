@@ -1,0 +1,107 @@
+# Trayectoria Escolar v2: diseño
+
+Estado: borrador de diseño, acordado con el colegio en diciembre de 2026. Uso real: año escolar 2027.
+
+## Principios
+1. **Tres plataformas que se comunican**: Material, Gestión y Trayectoria. Cada una tiene su propio despliegue de Apps Script y su propia pantalla. Comparten `Base_Maestra` y no se meten unas dentro de otras.
+2. **Código nuevo**: se reimplementa la funcionalidad, no el código, los textos ni el diseño de la versión anterior (derecho moral de autor, Ley 17.336). Esto también reemplaza el `Acciones.gs` migrado.
+3. **Menos pantallas y más tipos**: un registro con tipos en vez de una pantalla por tipo de registro.
+4. **El servidor decide los permisos**: ocultar un botón no es un control de acceso.
+5. **Sin modo sin conexión**: se prioriza la simplicidad.
+
+## Qué se reutiliza de la plataforma
+| Pieza | Origen | Uso en Trayectoria |
+|---|---|---|
+| Ingreso con Google y sesión | `AuthCore.gs`, `@mch/core-ui` | Igual que Material |
+| Funcionarios y cursos | `Base_Maestra` (04_Funcionarios, 06_Cursos) | Jefaturas, equipo PIE |
+| Cursos y asignaturas de cada docente | Gestión `08_Bloques_Docentes` (bloques de clase) | Alcance del profesor de asignatura |
+| Ausencias y reemplazos | Gestión `03_Ausencias_Reemplazos` | Quien reemplaza hereda el acceso mientras dure la ausencia |
+| Atención de apoderados | Bloques `APOD` del horario de Gestión | Horas disponibles para agendar entrevistas |
+| Guardado, bitácora y JSON largo | `SyncCore.gs` (`abrirTabla_`, `ponerFila_`, `partirJson_`) | Igual |
+| Interfaz | Portal React + `core-ui` | Nuevo módulo `apps/portal/src/modules/trayectoria` |
+
+## Perfiles (fijos, por rol)
+"Sensible" = el **detalle de las entrevistas marcadas como sensibles**. Quien no puede verlo solo ve que la entrevista se hizo (fecha, tipo y quién la hizo). "Lo académico" = **notas**. Enfermería se trata como Convivencia.
+
+| Perfil | Ve | Edita |
+|---|---|---|
+| **Funcionario** (base de todos) | Todos los estudiantes, sin información sensible | Nada (solo sus propios registros si el rol lo permite) |
+| **Profesor jefe** | Todo de su curso | Todo de su curso |
+| **Profesor PIE** | Todo de sus cursos | Lo PIE de sus cursos |
+| **Profesor de asignatura** | Todo de sus cursos (según horario de Gestión) | Solo lo de sus asignaturas |
+| **Paradocente** | Todo de sus cursos | Como profesor jefe, salvo las notas |
+| **Convivencia** (incluye enfermería) | Todo, incluido lo sensible | Convivencia y enfermería (incluido lo sensible) |
+| **Gestión** | Todo | Todo |
+
+Se guarda en `00_Permisos.rol_trayectoria` y los cursos se calculan desde `06_Cursos` y los bloques de Gestión, no a mano.
+
+## Módulos
+1. **Estudiantes y matrícula** (fuente principal = Base_Maestra)
+   - Alta, baja, cambio de curso y retiro hechos por funcionarios en la plataforma.
+   - Los datos que envían los apoderados en el formulario de matrícula llegan como **cambios propuestos** que un funcionario acepta o rechaza.
+   - Ficha: identificación, familia y contactos, salud (sensible), PIE (sensible), historial de cursos.
+2. **Registro** (un solo formulario y una línea de tiempo por estudiante)
+   - Tipos: entrevista, anotación positiva o negativa, atraso, inasistencia, justificación o certificado, enfermería y accidente escolar, carta de compromiso, protocolo (confidencial), suspensión, observación, intervención PIE.
+   - Cada tipo define sus campos, quién lo crea y si es sensible.
+   - Registro masivo por curso (asistencia y atrasos) en pantalla móvil.
+   - **Asistencia**: se ingresa en la plataforma, porque el medio oficial es el papel. Se exporta en un formato lo más cercano posible a la carga de SIGE (formato por investigar).
+3. **Pendientes** (una bandeja por persona)
+   - Acuerdos con responsable y plazo, entrevistas agendadas, secciones de ficha de curso asignadas, firmas por subir.
+   - Reemplaza alertas, agenda, "mis acciones" y metas.
+4. **Ficha de curso por año**
+   - Secciones: trayectoria pedagógica, convivencia, riesgos, plan de curso, conclusiones.
+   - Cada sección tiene responsable (aparece en Pendientes) y se guarda por separado, así nadie pisa el trabajo de otro.
+   - Conserva la entrega de contexto agregado (sin estudiantes) a Material y Planificación.
+5. **Evaluaciones**
+   - Un importador genérico de resultados (DIA, dominio lector, condiciones, prebásica, SIMCE o propios) desde planilla o PDF.
+   - Vista por curso, eje y estudiante.
+6. **Reuniones**
+   - Un solo tipo (de nivel, consejo de promoción u otra): invitados, asistencia con PIN, acta, acuerdos (que pasan a Pendientes) y cierre.
+7. **Documentos**
+   - Plantillas que crean un **Google Doc** en la carpeta del estudiante, ya completado con sus datos. Se edita en Google Docs y queda vinculado al estudiante.
+   - El escaneado firmado se sube a la misma ficha. Sin editor dentro de la app.
+   - A futuro: árbol de decisiones para armar planes reutilizando partes.
+8. **Informes**
+   - Un generador con filtros (curso, período, tipo de registro, funcionario) y exportación a PDF o planilla.
+9. **IA**
+   - Un único botón "Borrador con IA". Envía solo datos agregados o anonimizados, nunca nombres ni RUN.
+10. **Correos**
+    - Solo a apoderados (citaciones, entrevista no realizada, reagendamientos). A los funcionarios se les avisa dentro de la app, en Pendientes.
+11. **Administración**
+    - Bitácora, plantillas de correo y documentos, respaldo y cierre de año. Funcionarios, cursos y reemplazos se administran en Base_Maestra y Gestión.
+
+## Datos (planillas)
+- `Base_Maestra`:
+  - `00_Estudiantes`: se amplía con familia y contacto.
+  - `00_Matricula_Propuestas`: lo que envían los apoderados.
+- `Registros_AAAA`:
+  - `registros`: un registro por fila, con columnas nativas (`id, estudiante_id, curso, tipo, fecha, autor_id, sensible, estado`) y `datos_json` para los campos de cada tipo.
+  - `asistencia`: estudiante, fecha, estado.
+  - `fichas_salud_pie` (sensible) y `bitacora`.
+- `Planes_AAAA`: `fichas_curso` (una fila por curso y sección), `reuniones`, `acuerdos`, `evaluaciones`, `resultados`.
+- Carpeta `Evidencias_AAAA/<curso>/<estudiante>`: Google Docs y escaneados.
+
+## Migración
+1. La Trayectoria actual sigue funcionando mientras se construye la nueva.
+2. Script de migración: lee las colecciones antiguas y las convierte al modelo nuevo (registros, fichas de curso, reuniones, documentos). Se ejecuta en modo simulación y luego de verdad.
+3. Dos o tres días en paralelo para probar. Luego la nueva queda como oficial para 2027 y la anterior como consulta.
+
+## Etapas
+1. Base: perfiles y alcance en el servidor, estudiantes y matrícula, registro y línea de tiempo, bitácora.
+2. Asistencia, Pendientes y reuniones.
+3. Ficha de curso por año y documentos con Google Docs.
+4. Evaluaciones, informes e IA.
+5. Migración, marcha en paralelo y cambio.
+
+## Textos dentro de la plataforma
+Aunque los planes formales se terminan en Google Docs, la plataforma conserva sus campos de texto: desarrollo y acuerdos de cada registro, secciones de la ficha de curso, actas de reunión y un resumen de cada plan. Al crear el Google Doc, esos textos se copian a la plantilla. El documento queda vinculado al estudiante y su estado (borrador, firmado) se ve en la ficha.
+
+## Decisiones de arquitectura
+- **Se mantiene Apps Script + Sheets**: costo cero, los datos quedan en Google Workspace del colegio y alcanza de sobra para ~900 estudiantes y ~100 funcionarios.
+- **Capa de datos aislada**: el servidor accede a las planillas solo a través de un módulo de repositorio (leer, guardar, borrar por colección). La página conversa con un contrato de API, no con planillas. Así, si algún día hace falta, se puede cambiar a una base de datos real (Firestore, Supabase/Postgres) sin rehacer la página.
+- **Propiedad de los datos**: planillas y carpetas en una **unidad compartida del colegio**, no en la cuenta de una persona. Nadie edita las planillas directamente salvo Gestión, porque quien tiene la planilla abierta se salta los permisos de la app.
+- **Cuándo migrar a una base de datos real**: si se suman otros colegios (SLEP), si una planilla pasa de ~2 millones de celdas, si se necesita tiempo real o muchas escrituras simultáneas, o si una auditoría de la Ley 21.719 lo exige.
+
+## Por confirmar
+- Formato de carga de asistencia que acepta SIGE (se deja para más adelante).
+- La asignatura de cada bloque está en la planilla de base de datos de Gestión: confirmar columna al implementar.

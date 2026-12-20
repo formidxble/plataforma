@@ -81,7 +81,8 @@ function montar(api) {
     ContentService: { createTextOutput: (s) => ({ setMimeType: () => s }), MimeType: { JSON: 1 } },
     Logger: { log() {} },
   });
-  ["BaseMaestra.gs", "AuthCore.gs", "SyncCore.gs", `apps/${api}/Code.gs`, ...(api === "api-trayectoria" ? ["apps/api-trayectoria/Acciones.gs"] : [])].forEach((f) => vm.runInContext(leer(f), ctx, { filename: f }));
+  // Acciones.gs va primero a propósito: Apps Script no garantiza el orden de carga de los archivos.
+  [...(api === "api-trayectoria" ? ["apps/api-trayectoria/Acciones.gs"] : []), "BaseMaestra.gs", "AuthCore.gs", "SyncCore.gs", `apps/${api}/Code.gs`].forEach((f) => vm.runInContext(leer(f), ctx, { filename: f }));
   const llamar = (email, action, p = {}) => JSON.parse(ctx.doPost({ postData: { contents: JSON.stringify({ action, idToken: email && email + "@andaliensur.cl", ...p }) } }));
   const bien = (...a) => { const r = llamar(...a); assert.equal(r.ok, true, r.error); return r.data; };
   const mal = (code, ...a) => { const r = llamar(...a); assert.equal(r.ok, false, "debió rechazarse"); assert.equal(r.code, code, r.error); return r; };

@@ -1514,7 +1514,7 @@ document.addEventListener('click', e => {
   e.preventDefault(); const h = a.getAttribute('href'); if (location.hash !== h) location.hash = h; else ruta();
 }, true);
 $('#dl-func').innerHTML = listaFunc();
-$('#brand').textContent = CFG.COLEGIO || 'Gestión';
+{ const br = $('#brand'); if (br) br.textContent = CFG.COLEGIO || 'Gestión'; } // la barra actual ya no tiene #brand: sin esta guarda la app no arrancaba con sesión iniciada
 // El nombre visible sale de aquí, así también cambia en la versión servida por Apps Script sin volver a implementarla.
 document.querySelectorAll('.brand b, #login h1').forEach(x => { x.textContent = 'Gestión'; });
 { const g = document.querySelector('.tools a[href="#config"] .ic'); if (g) g.innerHTML = ic('gear'); } // engranaje también en la página servida por Apps Script
