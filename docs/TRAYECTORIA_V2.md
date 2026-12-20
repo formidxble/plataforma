@@ -1,6 +1,16 @@
 # Trayectoria Escolar v2: diseño
 
-Estado: borrador de diseño, acordado con el colegio en diciembre de 2026. Uso real: año escolar 2027.
+Estado: diseño acordado con el colegio en diciembre de 2026; **etapa 1 implementada** (ver «Implementación»). Uso real: año escolar 2027.
+
+## Implementación (etapa 1, diciembre 2026)
+- **Servidor**: `packages/core-gas/apps/api-trayectoria/V2.gs`, en el mismo despliegue de api-trayectoria. `doPost` deriva toda acción `v2.*`: `v2.entrar`, `v2.inicio`, `v2.ficha`, `v2.curso`, `v2.registrar`, `v2.editar`, `v2.anular`, `v2.acuerdo`, `v2.salir`.
+- **Datos**: pestaña `registros` de Registros_AAAA (`id, estudiante_id, curso, tipo, fecha, autor_id, sensible, estado, creado, actualizado, origen, datos_json`). Estudiantes, cursos y nómina desde Base_Maestra.
+- **Perfil**: `00_Permisos.rol_trayectoria` acepta `gestion`, `convivencia`, `pie`, `profesor_jefe`, `asignatura`, `paradocente`, `funcionario`. Los roles anteriores se traducen (admin y lector → Gestión; editor → Convivencia, PIE o Gestión según el cargo; docente → se deduce de 06_Cursos y `cursos_asignados`). La versión anterior también entiende los perfiles nuevos.
+- **Tipos de registro** (`V2_TIPOS`): entrevista, anotación positiva y negativa, atraso, inasistencia, justificación, enfermería, accidente escolar, carta de compromiso, protocolo, suspensión, observación e intervención PIE. Cada uno define campos, quién lo crea y su sensibilidad.
+- **Página**: `apps/portal/src/modules/trayectoria/v2/` (React). Secciones Inicio (pendientes y registro rápido), Estudiantes (buscador y ficha en 4 pestañas), Cursos (resumen por estudiante y asistencia masiva) y Registrar (un formulario). Informes, administración y documentos siguen en la versión anterior, a un clic («Versión anterior»).
+- **Demostración** sin servidor: agregar `?demo=1` a la dirección (datos ficticios en memoria).
+- **Conversión v1 → v2**: `v2ConvertirSimular()` y `v2ConvertirEjecutar()` desde el editor de Apps Script. Lee intervenciones, enfermería, observaciones y la asistencia de las fichas; no duplica (cada registro guarda su `origen`).
+- **Pendiente para etapas siguientes**: asistencia diaria completa (hoy solo ausencias y atrasos como registros), reuniones, ficha de curso, documentos con Google Docs, evaluaciones, informes, IA y correos a apoderados; cursos del profesor de asignatura desde los bloques de Gestión.
 
 ## Principios
 1. **Tres plataformas que se comunican**: Material, Gestión y Trayectoria. Cada una tiene su propio despliegue de Apps Script y su propia pantalla. Comparten `Base_Maestra` y no se meten unas dentro de otras.
