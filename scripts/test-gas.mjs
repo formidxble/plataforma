@@ -23,6 +23,7 @@ class Hoja {
     const s = this;
     const g = {
       getDisplayValues: () => Array.from({ length: h }, (_, i) => Array.from({ length: w }, (_, j) => String(s.v[r - 1 + i]?.[c - 1 + j] ?? "").replace(/^'/, ""))),
+      getValues: () => Array.from({ length: h }, (_, i) => Array.from({ length: w }, (_, j) => String(s.v[r - 1 + i]?.[c - 1 + j] ?? "").replace(/^'/, ""))),
       setValues(vals) {
         assert.equal(vals.length, h); vals.forEach((f) => assert.equal(f.length, w));
         vals.forEach((f, i) => f.forEach((x, j) => {
@@ -84,7 +85,7 @@ function montar(api) {
     Logger: { log() {} },
   });
   // Acciones.gs va primero a propósito: Apps Script no garantiza el orden de carga de los archivos.
-  [...(api === "api-trayectoria" ? ["apps/api-trayectoria/Acciones.gs"] : []), "BaseMaestra.gs", "AuthCore.gs", "SyncCore.gs", `apps/${api}/Code.gs`].forEach((f) => vm.runInContext(leer(f), ctx, { filename: f }));
+  [...(api === "api-trayectoria" ? ["apps/api-trayectoria/Migracion.gs", "apps/api-trayectoria/Acciones.gs"] : []), "BaseMaestra.gs", "AuthCore.gs", "SyncCore.gs", `apps/${api}/Code.gs`].forEach((f) => vm.runInContext(leer(f), ctx, { filename: f }));
   const llamar = (email, action, p = {}) => JSON.parse(ctx.doPost({ postData: { contents: JSON.stringify({ action, idToken: email && email + "@andaliensur.cl", ...p }) } }));
   const bien = (...a) => { const r = llamar(...a); assert.equal(r.ok, true, r.error); return r.data; };
   const mal = (code, ...a) => { const r = llamar(...a); assert.equal(r.ok, false, "debió rechazarse"); assert.equal(r.code, code, r.error); return r; };
@@ -331,4 +332,114 @@ test("entrar: ingreso y datos en una sola consulta, y la sesión sirve después"
   const d = JSON.parse(e.ctx.doPost({ postData: { contents: JSON.stringify({ action: "getAll", token: r.token }) } }));
   assert.equal(d.ok, true); assert.deepEqual(d.data.students.map((s) => s.id), ["s1"]);
   e.mal("AUTH", "", "entrar", { credential: "nadie@andaliensur.cl" });
+});
+
+// ---------- Migración desde la base antigua (una pestaña por colección: id | actualizado | JSON en partes) ----------
+function hojaAntigua(docs) {
+  return [["id", "actualizado", "datos (JSON)"], ...docs.map((d) => {
+    const t = JSON.stringify(d), partes = [];
+    for (let i = 0; i < t.length; i += 45000) partes.push("'" + t.slice(i, i + 45000));
+    return ["'" + d.id, "2025-01-01", ...partes];
+  })];
+}
+const VIEJO_TRES = "1712345678901234", VIEJO_PSICO = "1712345678909999";
+function conBaseAntigua(extra = {}) {
+  const e = conEstudiantes();
+  e.bien("admin", "save", { col: "interventions", id: "i9", data: { id: "i9", studentId: "s1", background: "original" } });
+  e.libros.OLD = new Libro("OLD", {
+    users: hojaAntigua([
+      { id: "1", name: "Dueña Antigua", email: "admin@andaliensur.cl", role: "Administrador", functions: ["acceso_total"], passwordHash: "h", salt: "s" },
+      { id: VIEJO_TRES, name: "Profe Tres", email: "tres@andaliensur.cl", role: "Docente", functions: ["ver_fichas"] },
+      { id: "1712345678905555", name: "Persona Uno", email: "persona@gmail.com", role: "Equipo PIE", functions: ["ver_fichas", "editar_fichas"] },
+      { id: VIEJO_PSICO, name: "Nueva Psicóloga", email: "psico@andaliensur.cl", role: "Convivencia", customRole: "Psicóloga", functions: ["ver_fichas", "agregar_entrevistas"], assignedCourses: ["1° Básico A"], passwordHash: "h" },
+    ]),
+    courses: hojaAntigua([{ id: "c1", name: "2° Básico A", profesorJefeId: VIEJO_PSICO }, { id: "c2", name: "9° Básico Z" }]),
+    variables: hojaAntigua([{ id: "main", appName: "Nombre Antiguo", aiApiKey: "secreto", diasTotalesClases: 175 }]),
+    students: hojaAntigua([
+      { id: "s1", rut: "1-9", name: "Otro Nombre", curso: "2° Básico A", alergias: "polen", pie: { diagnostico: "otro" } },
+      { id: "zz", rut: "1-9", name: "Duplicado por RUN" },
+      { id: "s3", rut: "3-3", name: "Alumno Ficticio Tres", curso: "1° Básico A", contacto: { email: "c@d.cl", telefono: "2" }, pie: { diagnostico: "TEL" }, notaLarga: "x".repeat(60000) },
+    ]),
+    interventions: hojaAntigua([
+      { id: "i1", studentId: "zz", professionalId: VIEJO_TRES, sharedWith: [VIEJO_PSICO], date: "2025-05-01", type: "Entrevista", updatedAt: 111 },
+      { id: "i9", studentId: "s1", background: "otro", date: "2025-06-01" },
+      ...(extra.interventions || []),
+    ]),
+    reuniones: hojaAntigua([{ id: "r1", creadoPorId: VIEJO_TRES, participantes: [{ id: "u" + VIEJO_TRES, userId: VIEJO_TRES, nombre: "Profe Tres" }] }]),
+  });
+  e.props.TRAY_BASE_ANTIGUA_ID = "OLD";
+  return e;
+}
+const fila = (libro, hoja, clave) => { const v = libro.h[hoja].v, h = v[0]; const f = v.find((r) => r[0] === clave); return f && Object.fromEntries(h.map((k, i) => [k, f[i] || ""])); };
+
+test("migración: la simulación no escribe nada y el informe no trae datos de estudiantes", () => {
+  const e = conBaseAntigua();
+  const antes = JSON.stringify([e.libros.M.h, e.libros.R.h, e.libros.P.h]);
+  const r = e.ctx.migracionSimular();
+  assert.equal(JSON.stringify([e.libros.M.h, e.libros.R.h, e.libros.P.h]), antes);
+  assert.match(r.texto, /SIMULACIÓN/);
+  assert.equal(r.funcionarios.nuevos.length, 1); assert.equal(r.colecciones.students.nuevos, 1);
+  assert.equal(r.colecciones.interventions.nuevos, 1); assert.equal(r.colecciones.interventions.completados, 1);
+  assert.ok(!/Ficticio|Duplicado|Otro Nombre|polen|TEL/.test(r.texto));
+});
+
+test("migración: vincula funcionarios, traduce referencias y solo completa lo existente", () => {
+  const e = conBaseAntigua();
+  const r = e.ctx.migracionEjecutar();
+  assert.equal(r.terminada, true, r.texto);
+  // Nómina: la psicóloga se agrega con código F; nadie más se duplica ni se renombra
+  const psico = fila(e.libros.M, "04_Funcionarios", "F05");
+  assert.equal(psico.email, "psico@andaliensur.cl"); assert.equal(psico.cargo, "Psicóloga");
+  assert.equal(fila(e.libros.M, "04_Funcionarios", "F03").nombres, "Profe");
+  assert.equal(e.libros.M.h["04_Funcionarios"].v.length, 6);
+  // Permisos: perfiles antiguos copiados; el administrador no se toca
+  assert.equal(fila(e.libros.M, "00_Permisos", "psico@andaliensur.cl").rol_trayectoria, "editor");
+  assert.equal(fila(e.libros.M, "00_Permisos", "psico@andaliensur.cl").cursos_asignados, "1° Básico A");
+  assert.equal(fila(e.libros.M, "00_Permisos", "uno@andaliensur.cl").func_id, "F01");
+  assert.equal(fila(e.libros.M, "00_Permisos", "admin@andaliensur.cl").rol_trayectoria, "admin");
+  assert.ok(!JSON.stringify(e.libros.M.h["00_Permisos"].v).includes("passwordHash"));
+  assert.equal(fila(e.libros.M, "06_Cursos", "2° BÁSICO A").profesor_jefe_id, "F05");
+  assert.match(r.texto, /9° Básico Z/);
+  // Registros con referencias traducidas
+  const d = e.bien("admin", "getAll");
+  const i1 = d.interventions.find((x) => x.id === "i1");
+  assert.equal(i1.studentId, "s1"); assert.equal(i1.professionalId, "F03"); assert.deepEqual(i1.sharedWith, ["F05"]); assert.equal(i1.updatedAt, 111);
+  const i9 = d.interventions.find((x) => x.id === "i9");
+  assert.equal(i9.background, "original"); assert.equal(i9.date, "2025-06-01");
+  const r1 = d.reuniones.find((x) => x.id === "r1");
+  assert.equal(r1.creadoPorId, "F03"); assert.equal(r1.participantes[0].id, "uF03"); assert.equal(r1.participantes[0].userId, "F03");
+  // Estudiantes: el existente se completa sin cambiar nombre, curso ni datos; el nuevo se crea completo
+  const s1 = d.students.find((x) => x.id === "s1"), s3 = d.students.find((x) => x.id === "s3");
+  assert.equal(s1.name, "Alumno Ficticio Uno"); assert.equal(s1.curso, "1° Básico A"); assert.equal(s1.alergias, "polen"); assert.equal(s1.pie.diagnostico, "x");
+  assert.equal(s3.name, "Alumno Ficticio Tres"); assert.equal(s3.curso, "1° Básico A"); assert.equal(s3.notaLarga.length, 60000);
+  assert.ok(!d.students.some((x) => x.id === "zz"));
+  assert.ok(!JSON.stringify(e.libros.M.h["00_Estudiantes"].v).includes("TEL"));
+  // Configuración completada sin secretos
+  assert.equal(d.variables.appName, "Nombre Antiguo"); assert.equal(d.variables.aiApiKey, undefined);
+  // Repetirla no cambia nada
+  const r2 = e.ctx.migracionEjecutar();
+  assert.equal(e.libros.M.h["04_Funcionarios"].v.length, 6);
+  assert.equal(r2.colecciones.students.nuevos, 0); assert.equal(r2.colecciones.students.completados, 0);
+  assert.equal(r2.colecciones.interventions.yaMigrada, true);
+  e.ctx.migracionReiniciar();
+  const r3 = e.ctx.migracionEjecutar();
+  assert.equal(r3.colecciones.interventions.nuevos, 0); assert.equal(r3.colecciones.interventions.iguales, 2);
+});
+
+test("migración: se detiene antes del límite de tiempo y continúa donde quedó", () => {
+  const muchas = Array.from({ length: 250 }, (_, i) => ({ id: "m" + i, studentId: "s1", professionalId: VIEJO_TRES }));
+  const e = conBaseAntigua({ interventions: muchas });
+  e.ctx.MIG_MAX_MS = -1;
+  const r1 = e.ctx.migracionEjecutar();
+  assert.equal(r1.terminada, false); assert.match(r1.texto, /parcial/);
+  let n = 0;
+  while (!e.ctx.migracionEjecutar().terminada) assert.ok(++n < 10, "no terminó");
+  const ids = e.bien("admin", "getAll").interventions.map((x) => x.id);
+  assert.equal(ids.filter((x) => x.startsWith("m")).length, 250);
+  assert.equal(new Set(ids).size, ids.length);
+});
+
+test("migración: exige la planilla antigua configurada", () => {
+  const e = conEstudiantes();
+  assert.throws(() => e.ctx.migracionSimular(), /TRAY_BASE_ANTIGUA_ID/);
 });
