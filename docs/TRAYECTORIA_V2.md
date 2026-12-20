@@ -70,6 +70,31 @@ Se guarda en `00_Permisos.rol_trayectoria` y los cursos se calculan desde `06_Cu
 11. **Administración**
     - Bitácora, plantillas de correo y documentos, respaldo y cierre de año. Funcionarios, cursos y reemplazos se administran en Base_Maestra y Gestión.
 
+## Cómo se reducen las opciones
+Hoy Trayectoria muestra **30 entradas de menú**, **19 pestañas de Administración**, **8 pestañas en la ficha del estudiante** y **17 tipos de carga masiva**. Para quien registra una vez al día es demasiado; para quien administra, cuesta encontrar las cosas. La reducción va en dos fases.
+
+**Fase 1 (ya en la plataforma actual, sin quitar ninguna función):**
+
+| Antes | Ahora | Cómo |
+|---|---|---|
+| Menú lateral de 30 entradas | 6 secciones arriba: Inicio, Estudiantes, Registrar, Cursos, Informes, Administración | Barra superior igual a Gestión; al elegir una sección, sus opciones aparecen debajo (`js/menu-superior.js`). Quien tiene 6 opciones o menos (registro rápido) las ve todas, sin secciones. |
+| 19 pestañas de Administración | 4 grupos: Personas y permisos (6), Datos e importación (4), Configuración (6), Año escolar y respaldo (3) | `js/admin-grupos.js`. Cada pestaña sigue siendo la misma, solo se agrupan. |
+
+**Fase 2 (Trayectoria v2):**
+
+| Antes | v2 | Qué se une |
+|---|---|---|
+| Registro rápido, entrevistas, enfermería, cartas, asistencia, evaluación prebásica (6 entradas) | **Registrar** (un formulario) | El tipo de registro define los campos; asistencia y atrasos por curso en pantalla móvil. |
+| Panel, mis acciones, acuerdos, calendario, alertas, sin reportes (6) | **Inicio** + **Pendientes** | Una bandeja por persona con acuerdos, entrevistas agendadas, secciones asignadas y firmas por subir. |
+| Traspaso, riesgos, día, consejo, reuniones, resumen de curso (6) | **Ficha de curso** + **Reuniones** | Secciones con responsable; un solo tipo de reunión con PIN, acta y acuerdos. |
+| Reportes, informe de funcionario, presentaciones, auditoría (4) | **Informes** (un generador con filtros) | Mismo generador para PDF, planilla y presentación. |
+| 8 pestañas de la ficha del estudiante | **4**: Resumen · Registros (línea de tiempo con filtros) · Apoyos (PIE, plan, riesgo) · Documentos | Las intervenciones, observaciones, enfermería y certificados pasan a ser tipos de registro en la misma línea de tiempo. |
+| 17 cargas masivas | **1 importador** que reconoce el archivo | Detecta columnas (nómina, estudiantes, resultados DIA, dominio lector, SIMCE…) y muestra una vista previa antes de guardar. |
+| Funcionarios, asignar cursos, acceso a cursos, profesores jefes y PIE en Trayectoria | **Se administran en Gestión** (Base_Maestra) | Trayectoria solo muestra el perfil; los cursos de cada docente salen de 06_Cursos y de los bloques de Gestión. |
+| «Mi clave» y el ingreso con perfil y clave | **Solo Google** | Ya es así en el servidor nuevo. |
+
+Resultado esperado de la fase 2: **6 secciones con 2 a 4 opciones cada una** (unas 18 pantallas en vez de ~75), y la ficha del estudiante en 4 pestañas.
+
 ## Datos (planillas)
 - `Base_Maestra`:
   - `00_Estudiantes`: se amplía con familia y contacto.
@@ -83,7 +108,7 @@ Se guarda en `00_Permisos.rol_trayectoria` y los cursos se calculan desde `06_Cu
 
 ## Migración
 1. La Trayectoria actual sigue funcionando mientras se construye la nueva.
-2. Script de migración: lee las colecciones antiguas y las convierte al modelo nuevo (registros, fichas de curso, reuniones, documentos). Se ejecuta en modo simulación y luego de verdad.
+2. Script de migración (`api-trayectoria/Migracion.gs`, ya disponible): lee la «Base Trayectoria Escolar» antigua (propiedad `TRAY_BASE_ANTIGUA_ID`) y la pasa a Base_Maestra y a las planillas del año. `migracionSimular()` muestra lo que haría sin escribir; `migracionEjecutar()` traspasa y se reanuda si se acerca al límite de 6 minutos. Solo agrega lo que falta: vincula funcionarios con la nómina (por correo o nombre), agrega a la nómina los que faltan, traduce las referencias y completa estudiantes y registros sin reemplazar nada. Cuando exista el modelo v2 (registros, fichas de curso), se agregará el paso que convierte esas colecciones.
 3. Dos o tres días en paralelo para probar. Luego la nueva queda como oficial para 2027 y la anterior como consulta.
 
 ## Etapas

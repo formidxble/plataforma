@@ -2334,3 +2334,11 @@ body.tbar-on .page { padding-top: 16px; }
 @media print { .tbar, .subbar { display: none !important; } }
 .tbar .bus__ayuda { display: none; }
 .num, .stat__num { font-family: var(--font-body); font-variant-numeric: tabular-nums; }
+
+/* Administración en grupos: arriba el grupo, debajo solo sus pestañas (más livianas) */
+.adm-grupos { margin-bottom: 10px; }
+.adm-grupos__n { font-size: 11px; font-weight: 600; min-width: 18px; padding: 0 5px; border-radius: 99px; background: rgba(15, 23, 42, .06); color: var(--color-muted); text-align: center; }
+.adm-grupos .tab[aria-selected="true"] .adm-grupos__n { background: var(--mch-gold-soft, #fef9e7); color: var(--mch-warn, #b45309); }
+.tabs.adm-sub { background: transparent; padding: 0; gap: 4px; flex-wrap: wrap; }
+.tabs.adm-sub .tab { border: 1px solid var(--color-rule); background: #fff; min-height: 30px; border-radius: var(--mch-r-pill, 999px); }
+.tabs.adm-sub .tab[aria-selected="true"] { background: var(--color-accent); border-color: var(--color-accent); color: #fff; box-shadow: none; }
