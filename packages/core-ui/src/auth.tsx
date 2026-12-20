@@ -71,6 +71,9 @@ function loadSavedSession(): UserSession | null {
       sessionStorage.removeItem(SESSION_KEY);
       return null;
     }
+    if (parsed.idToken) {
+      sessionStorage.setItem("sigutp:tok", parsed.idToken);
+    }
     return parsed;
   } catch {
     return null;
@@ -82,6 +85,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [ready, setReady] = useState(false);
   const [error, setError] = useState("");
   const cfg = useMemo(() => getPlatformConfig(), []);
+
+  useEffect(() => {
+    if (!user?.idToken) return;
+    try {
+      sessionStorage.setItem("sigutp:tok", user.idToken);
+    } catch {
+      // sin sessionStorage
+    }
+  }, [user]);
 
   const handleCredential = useCallback(
     (credential: string) => {

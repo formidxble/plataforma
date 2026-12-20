@@ -9,6 +9,11 @@ export default function GestionModule() {
 
   useEffect(() => {
     if (!user) return;
+    try {
+      if (user.idToken) sessionStorage.setItem("sigutp:tok", user.idToken);
+    } catch {
+      /* sin sessionStorage */
+    }
     const cliente = crearCliente(user);
     const cacheKey = `mch_tray_v2_inicio:${user.email}`;
 
@@ -16,6 +21,10 @@ export default function GestionModule() {
       const win = iframeRef.current?.contentWindow;
       if (win) win.postMessage(payload, window.location.origin);
     };
+
+    if (user.idToken) {
+      post({ type: "mch:auth-token", token: user.idToken });
+    }
 
     const cargarInicio = async (forceFresh = false) => {
       let cached: Inicio | null = null;
@@ -52,7 +61,9 @@ export default function GestionModule() {
       const d = e.data as { type?: string; registroId?: string; indice?: number; hash?: string } | null;
       if (!d || typeof d.type !== "string") return;
 
-      if (d.type === "mch:tray-load") {
+      if (d.type === "mch:auth-request") {
+        if (user.idToken) post({ type: "mch:auth-token", token: user.idToken });
+      } else if (d.type === "mch:tray-load") {
         await cargarInicio(false);
       } else if (d.type === "mch:tray-reload") {
         await cargarInicio(true);
@@ -94,8 +105,16 @@ export default function GestionModule() {
         ref={iframeRef}
         key={user?.email || "anon"}
         title="Actividades — Colegio Marina de Chile"
-        src="./gestion/index.html#hoy"
+        src="./gestion/index.html?v=88#hoy"
         className="mch-embed-frame"
+        onLoad={() => {
+          if (user?.idToken && iframeRef.current?.contentWindow) {
+            iframeRef.current.contentWindow.postMessage(
+              { type: "mch:auth-token", token: user.idToken },
+              window.location.origin,
+            );
+          }
+        }}
       />
     </section>
   );

@@ -184,20 +184,94 @@ export function descartarRechazado(opId) {
 }
 
 // ---------- autenticación (Google Identity Services) ----------
-let token = sessionStorage.getItem(K + 'tok') || '';
-function claims(tk) { try { return JSON.parse(decodeURIComponent(escape(atob(tk.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))))); } catch { return null; } }
-export function sesionValida() { if (modoGAS) return estado.authCode !== 401 && estado.authCode !== 403; const c = token && claims(token); return !!(c && c.exp * 1000 > Date.now() + 30000); }
+let token = '';
+let gsiIniciado = false;
+function claims(tk) {
+  try {
+    const parts = String(tk || '').split('.');
+    if (parts.length < 2) return null;
+    const b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const padded = b64 + '='.repeat((4 - (b64.length % 4)) % 4);
+    const bin = atob(padded);
+    if (typeof TextDecoder === 'function') {
+      const bytes = Uint8Array.from(bin, ch => ch.charCodeAt(0));
+      return JSON.parse(new TextDecoder().decode(bytes));
+    }
+    return JSON.parse(bin);
+  } catch { return null; }
+}
+function tokenEsValido(tk) {
+  const c = tk && claims(tk);
+  return !!(c && Number(c.exp) * 1000 > Date.now() + 30000);
+}
+function leerTokenGuardado() {
+  try {
+    const t1 = sessionStorage.getItem(K + 'tok') || '';
+    if (tokenEsValido(t1)) return t1;
+    const rawPortal = sessionStorage.getItem('mch_plataforma_session_v1');
+    if (rawPortal) {
+      const p = JSON.parse(rawPortal);
+      if (p && p.idToken && tokenEsValido(p.idToken)) {
+        sessionStorage.setItem(K + 'tok', p.idToken);
+        return p.idToken;
+      }
+    }
+  } catch { /* sin sessionStorage */ }
+  return '';
+}
+token = leerTokenGuardado();
+export function sesionValida() {
+  if (modoGAS) return estado.authCode !== 401 && estado.authCode !== 403;
+  if (!tokenEsValido(token)) {
+    const rec = leerTokenGuardado();
+    if (rec) {
+      token = rec;
+      estado.email = (claims(token) || {}).email || estado.email;
+    }
+  }
+  return tokenEsValido(token);
+}
+export function aplicarTokenExterno(tk) {
+  if (!tk || !tokenEsValido(tk)) return false;
+  const cambio = token !== tk;
+  token = tk;
+  try { sessionStorage.setItem(K + 'tok', tk); } catch { /* sin sessionStorage */ }
+  estado.email = (claims(tk) || {}).email || estado.email;
+  if (estado.authCode === 401) estado.authCode = 0;
+  if (cambio || !estado.ultima) {
+    estado.error = '';
+    if (nube) sincronizar();
+  }
+  emit();
+  return true;
+}
 export function reintentarSesion() { estado.authCode = 0; estado.error = ''; return sincronizar(); }
-export function iniciarGoogle(btn, alEntrar) {
+export function iniciarGoogle(btn, alEntrar, opts = {}) {
+  const permitirPrompt = opts.autoPrompt !== false;
   const go = () => {
-    google.accounts.id.initialize({
-      client_id: CFG.GOOGLE_CLIENT_ID, auto_select: true, use_fedcm_for_prompt: true,
-      callback: r => { token = r.credential; sessionStorage.setItem(K + 'tok', token); estado.email = (claims(token) || {}).email || ''; alEntrar(); }
-    });
-    if (btn) google.accounts.id.renderButton(btn, { theme: 'filled_black', size: 'large', shape: 'pill', text: 'signin_with', locale: 'es' });
-    google.accounts.id.prompt();
+    if (!gsiIniciado) {
+      gsiIniciado = true;
+      google.accounts.id.initialize({
+        client_id: CFG.GOOGLE_CLIENT_ID, auto_select: true, use_fedcm_for_prompt: true,
+        callback: r => {
+          token = r.credential;
+          try { sessionStorage.setItem(K + 'tok', token); } catch { /* sin sessionStorage */ }
+          estado.email = (claims(token) || {}).email || '';
+          if (estado.authCode === 401) estado.authCode = 0;
+          alEntrar();
+        }
+      });
+    }
+    if (btn) {
+      btn.innerHTML = '';
+      google.accounts.id.renderButton(btn, { theme: 'filled_black', size: 'large', shape: 'pill', text: 'signin_with', locale: 'es' });
+    }
+    if (permitirPrompt && !sesionValida()) {
+      google.accounts.id.prompt();
+    }
   };
-  if (window.google && google.accounts) return go();
+  if (window.google && google.accounts && google.accounts.id) return go();
+  if (document.querySelector('script[src="https://accounts.google.com/gsi/client"]')) return;
   const s = document.createElement('script'); s.src = 'https://accounts.google.com/gsi/client'; s.async = true; s.onload = go;
   s.onerror = () => { estado.error = 'No se pudo cargar el inicio de sesión de Google (sin conexión).'; emit(); };
   document.head.appendChild(s);

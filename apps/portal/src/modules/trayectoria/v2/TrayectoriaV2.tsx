@@ -136,7 +136,7 @@ export default function TrayectoriaV2({ onVersionAnterior }: { onVersionAnterior
               </span>
               <span className="mch-side__txt">
                 <span className="mch-side__name">Libro de Clases</span>
-                <span className="mch-side__sub">Cursos · Estudiantes · Registros</span>
+                <span className="mch-side__sub">Cursos · Estudiantes</span>
               </span>
             </div>
             <button

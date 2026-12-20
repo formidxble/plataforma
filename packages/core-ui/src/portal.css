@@ -583,12 +583,12 @@
 }
 
 .mch-nav__group {
-  font-size: 10.5px;
+  font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: rgba(255, 255, 255, 0.56);
-  padding: 10px 10px 3px;
+  padding: 8px 10px 2px;
   user-select: none;
 }
 
@@ -600,16 +600,16 @@
   position: relative;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 9px;
   width: 100%;
-  min-height: 35px;
-  padding: 4px 10px;
+  min-height: 32px;
+  padding: 3px 10px;
   border: 0;
   border-radius: var(--mch-r-ctl, 9px);
   background: transparent;
   color: rgba(255, 255, 255, 0.88);
   font: inherit;
-  font-size: 13px;
+  font-size: 12.5px;
   text-align: left;
   text-decoration: none;
   cursor: pointer;

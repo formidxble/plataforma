@@ -193,7 +193,10 @@ function render(fondo) {
   window.scrollTo(0, y);
   const mostrarLogin = !!(S.nube && !S.sesionValida() && (!S.estado.rol || S.modoGAS));
   $('#login').hidden = !mostrarLogin;
-  if (mostrarLogin) renderLogin();
+  if (mostrarLogin) {
+    renderLogin();
+    if (!S.modoGAS) S.iniciarGoogle($('#gbtn'), () => { $('#login').hidden = true; S.sincronizar(); }, { autoPrompt: window.parent === window });
+  }
   let ban = '';
   if (mostrarLogin) {
     ban = '';
@@ -1504,14 +1507,14 @@ const A = {
   'rech-reint': el => { S.reintentarRechazado(el.dataset.id || ''); toast('Reintentando guardado…'); if ($('#modal-root .sync-m')) mSync(); },
   'rech-desc': el => { S.descartarRechazado(el.dataset.id || ''); toast('Descartado'); if ($('#modal-root .sync-m')) mSync(); },
   sync: async () => { await S.sincronizar(); if (S.estado.sync === 'ok' && !S.pendientes()) toast('Sincronizado con la Hoja' + (S.estado.rev ? ' (rev ' + S.estado.rev + ')' : ''), 'ok'); if ($('#modal-root .sync-m')) mSync(); },
-  'recargar-todo': () => { S.recargarTodo(); toast('Descargando la Hoja completa…'); }, relogin: () => { renderLogin(); $('#login').hidden = false; }, 'reintentar-sesion': () => { S.reintentarSesion(); },
+  'recargar-todo': () => { S.recargarTodo(); toast('Descargando la Hoja completa…'); }, relogin: () => { renderLogin(); $('#login').hidden = false; if (!S.modoGAS) S.iniciarGoogle($('#gbtn'), () => { $('#login').hidden = true; S.sincronizar(); }, { autoPrompt: false }); }, 'reintentar-sesion': () => { S.reintentarSesion(); },
   salir: el => { if (!el.dataset.ok) { el.dataset.ok = 1; const p = S.pendientes(); el.textContent = p ? `Hay ${p} cambios sin subir · Toca de nuevo para salir igual` : '¿Seguro? Toca de nuevo'; return; } S.cerrarSesion(true); },
   'ver-accesos': async () => { ui.acc = 'cargando'; pedir(); ui.acc = (await S.cargarAccesos()) || 'error'; pedir(); },
   'gen-sem': () => { S.bulk('semanas', L.generarSemanas(CFG.ANIO || new Date().getFullYear())); toast('Semanas lectivas generadas', 'ok'); }
 };
 Object.assign(A, P.ACCIONES);
 document.addEventListener('click', e => {
-  if (e.target.closest('.brand') && ed()) { const t = Date.now(); toquesEscudo = toquesEscudo.filter(x => t - x < 2500).concat(t); if (toquesEscudo.length >= 5) { toquesEscudo = []; e.preventDefault(); location.hash = '#revision'; toast('Modo revisión de datos', 'ok'); return; } }
+  if (e.target.closest('.g-side__brand') && ed()) { const t = Date.now(); toquesEscudo = toquesEscudo.filter(x => t - x < 2500).concat(t); if (toquesEscudo.length >= 5) { toquesEscudo = []; e.preventDefault(); location.hash = '#revision'; toast('Modo revisión de datos', 'ok'); return; } }
   const el = e.target.closest('[data-a]'); if (!el) return;
   if ((el.dataset.a === 'cerrar-ovl' || el.classList.contains('pop-ovl')) && e.target !== el) return; // clic dentro de la ventana: dejar funcionar casillas, opciones y enlaces
   if (el.tagName !== 'A') e.preventDefault();
@@ -1617,5 +1620,24 @@ $('#dl-func').innerHTML = listaFunc();
 document.querySelectorAll('.g-side__name, #login h1').forEach(x => { x.textContent = 'Actividades'; });
 if (!location.hash && inicioDoc() && !S.esDocente()) try { history.replaceState(null, "", "#inicio-tray"); } catch { }
 ruta();
-if (S.nube) { if (!S.modoGAS) S.iniciarGoogle($('#gbtn'), () => { $('#login').hidden = true; S.sincronizar(); }); if (S.sesionValida()) S.sincronizar(); }
+if (window.parent && window.parent !== window) {
+  window.addEventListener('message', e => {
+    if (e.origin !== window.location.origin) return;
+    const d = e.data;
+    if (d && d.type === 'mch:auth-token' && d.token) {
+      if (S.aplicarTokenExterno(d.token)) pedir();
+    }
+  });
+}
+if (S.nube) {
+  if (S.sesionValida()) {
+    S.sincronizar();
+  } else if (!S.modoGAS) {
+    if (window.parent && window.parent !== window) {
+      window.parent.postMessage({ type: 'mch:auth-request' }, window.location.origin);
+    } else {
+      S.iniciarGoogle($('#gbtn'), () => { $('#login').hidden = true; S.sincronizar(); }, { autoPrompt: true });
+    }
+  }
+}
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => { });

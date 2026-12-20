@@ -441,7 +441,7 @@ export default function App() {
             </span>
             <span className="mch-side__txt">
               <span className="mch-side__name">Clases y Material</span>
-              <span className="mch-side__sub">Planificación · Banco · SIMCE</span>
+              <span className="mch-side__sub">Planificación · Banco</span>
             </span>
           </div>
           <button
