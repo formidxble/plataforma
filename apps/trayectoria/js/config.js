@@ -1,9 +1,3 @@
-/*!
- * Trayectoria Educativa — © 2026 Leandro Bascuñán Valdebenito. Todos los derechos reservados.
- * Obra protegida por la Ley N° 17.336 de Propiedad Intelectual (Chile). Prohibida su copia,
- * adaptación o distribución sin autorización escrita del autor: leandro.bascunan@andaliensur.cl
- * No elimine esta autoría ni los créditos de la aplicación.
- */
 // Configuración del sitio dentro de la Plataforma Unificada.
 (function () {
   var customApi = '';

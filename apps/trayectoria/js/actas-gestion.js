@@ -7,7 +7,7 @@
 const ACTA_TIPO_G = 'Acta o Compromiso Firmado';
 Object.assign(app, {
   esActa(e) { return !!(e && (e.cartaId || e.transversal || e.type === ACTA_TIPO_G)); },
-  actaPuedeCambiar(e) { return !!e && ((this.canUploadActas && this.canUploadActas()) || sameId(e.uploaderId, State.currentUser.id) || !!(this.esAutorPlataforma && this.esAutorPlataforma())); },
+  actaPuedeCambiar(e) { return !!e && ((this.canUploadActas && this.canUploadActas()) || sameId(e.uploaderId, State.currentUser.id) || !!(this.esAdminTotal && this.esAdminTotal())); },
   actaCambiarBtn(e) { return this.actaPuedeCambiar(e) ? `<button class="icon-btn" aria-label="Cambiar esta acta a otro estudiante" title="Cambiar esta acta a otro estudiante" onclick="app.actaReasignar(${jsq(e.id)})">${ico('repeat')}</button>` : ''; },
   /** ¿La carta de esta acta se registró junto con ella (escaneada) y no tiene otra acta? Entonces se mueve con el acta. */
   actaCartaPropia(e) {

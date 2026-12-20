@@ -64,6 +64,7 @@ function montar(api) {
     MAT: new Libro("MAT", {}),
   };
   const cache = new Map();
+  const correos = [];
   const props = { MAESTRA_SHEET_ID: "M", TRAY_REGISTROS_SHEET_ID: "R", TRAY_PLANES_SHEET_ID: "P", MATERIAL_SHEET_ID: "MAT", GOOGLE_CLIENT_ID: "cid", DOMINIO: "andaliensur.cl" };
   const token = { aud: "cid", iss: "https://accounts.google.com" };
   let tomado = false;
@@ -74,16 +75,17 @@ function montar(api) {
     CacheService: { getScriptCache: () => ({ get: (k) => cache.get(k) ?? null, put: (k, v) => { cache.set(k, v); }, remove: (k) => cache.delete(k), removeAll: (l) => l.forEach((k) => cache.delete(k)) }) },
     LockService: { getScriptLock: () => ({ waitLock() { assert.equal(tomado, false, "lock anidado"); tomado = true; }, releaseLock() { tomado = false; } }) },
     Session: { getEffectiveUser: () => ({ getEmail: () => "admin@andaliensur.cl" }) },
-    Utilities: { getUuid: randomUUID, DigestAlgorithm: { SHA_256: 1 }, Charset: { UTF_8: 1 }, computeDigest: (_, s) => createHash("sha256").update(s).digest(), base64EncodeWebSafe: (b) => b.toString("base64url"), base64Encode: (b) => b.toString("base64"), formatDate: () => "2026-12-20T10:00:00" },
+    Utilities: { getUuid: randomUUID, DigestAlgorithm: { SHA_256: 1 }, Charset: { UTF_8: 1 }, computeDigest: (_, s) => createHash("sha256").update(s).digest(), base64EncodeWebSafe: (b) => b.toString("base64url"), base64Encode: (b) => b.toString("base64"), formatDate: () => "2026-12-20T10:00:00", sleep() {} },
+    MailApp: { sendEmail: (o) => correos.push(o), getRemainingDailyQuota: () => 100 },
     UrlFetchApp: { fetch: (u) => { const email = decodeURIComponent(u.split("id_token=")[1]); return { getResponseCode: () => 200, getContentText: () => JSON.stringify({ email, email_verified: "true", exp: Math.floor(Date.now() / 1000) + 3000, ...token }) }; } },
     ContentService: { createTextOutput: (s) => ({ setMimeType: () => s }), MimeType: { JSON: 1 } },
     Logger: { log() {} },
   });
-  ["BaseMaestra.gs", "AuthCore.gs", "SyncCore.gs", `apps/${api}/Code.gs`].forEach((f) => vm.runInContext(leer(f), ctx, { filename: f }));
+  ["BaseMaestra.gs", "AuthCore.gs", "SyncCore.gs", `apps/${api}/Code.gs`, ...(api === "api-trayectoria" ? ["apps/api-trayectoria/Acciones.gs"] : [])].forEach((f) => vm.runInContext(leer(f), ctx, { filename: f }));
   const llamar = (email, action, p = {}) => JSON.parse(ctx.doPost({ postData: { contents: JSON.stringify({ action, idToken: email && email + "@andaliensur.cl", ...p }) } }));
   const bien = (...a) => { const r = llamar(...a); assert.equal(r.ok, true, r.error); return r.data; };
   const mal = (code, ...a) => { const r = llamar(...a); assert.equal(r.ok, false, "debió rechazarse"); assert.equal(r.code, code, r.error); return r; };
-  return { libros, ctx, cache, props, token, bien, mal };
+  return { libros, ctx, cache, props, token, bien, mal, correos };
 }
 
 function conEstudiantes() {
@@ -193,7 +195,7 @@ test("asegurarAdmin vincula la ficha del propio correo, no F01", () => {
   assert.equal(e.libros.M.h["00_Permisos"].v[1][1], "F02");
 });
 
-test("una función no migrada avisa en vez de simular éxito", () => montar("api-trayectoria").mal("NO_MIGRADA", "admin", "upload"));
+test("una acción desconocida avisa en vez de simular éxito", () => montar("api-trayectoria").mal("NO_MIGRADA", "admin", "accionInventada"));
 
 test("material: nadie sobrescribe la planificación de otra persona", () => {
   const e = montar("api-material");
@@ -206,4 +208,86 @@ test("material: nadie sobrescribe la planificación de otra persona", () => {
   assert.equal(pl.titulo, "C"); assert.equal(pl.notas, "n");
   e.bien("tres", "saveReubicacion", { reubicacion: { id: "r1", estado: "aprobada" } });
   assert.equal(e.bien("tres", "sync").tables.reubicaciones[0].estado, "pendiente");
+});
+
+// ---------- Acciones traídas del backend anterior ----------
+test("registro rápido: atrasos y anotaciones solo en los cursos propios, y queda en la bitácora", () => {
+  const e = conEstudiantes();
+  e.bien("tres", "registrarEvento", { studentId: "s1", kind: "atraso", date: "2026-04-02" });
+  e.bien("tres", "registrarEvento", { studentId: "s1", kind: "anotacion", detail: "Ayudó a un compañero", tipo: "Positiva" });
+  e.mal("FORBIDDEN", "tres", "registrarEvento", { studentId: "s2", kind: "atraso" });
+  const d = e.bien("admin", "getAll");
+  const s1 = d.students.find((x) => x.id === "s1");
+  assert.equal(s1.atrasos, 1); assert.equal(s1.name, "Alumno Ficticio Uno"); assert.equal(s1.pie.diagnostico, "x");
+  assert.equal(d.interventions.length, 1); assert.equal(d.interventions[0].anotacion.tipo, "Positiva");
+  assert.ok(e.bien("admin", "getAudit", {}).rows.some((r) => r.accion === "Registro rápido"));
+  const r = e.bien("tres", "registrarInasistencias", { kind: "inasistencia", date: "2026-04-03", studentIds: ["s1", "s2"] });
+  assert.deepEqual(r.registrados, ["s1"]); assert.equal(r.omitidos, 1);
+});
+
+test("reuniones: el PIN solo lo ve quien dirige, la asistencia es con PIN y nadie más elimina el acta", () => {
+  const e = conEstudiantes();
+  e.bien("admin", "save", { col: "reuniones", id: "r1", data: { id: "r1", course: "1° Básico A", estado: "abierta", pin: "123456", pinActivo: true, creadoPorId: "F02", participantes: [] } });
+  const vista = e.bien("tres", "getAll").reuniones[0];
+  assert.equal(vista.pin, undefined);
+  assert.equal(e.bien("admin", "getAll").reuniones[0].pin, "123456");
+  e.mal("ERROR", "tres", "save", { col: "reuniones", id: "r1", merge: true, data: { id: "r1", pin: "000000" } });
+  e.bien("tres", "reunionPin", { pin: "123456" });
+  assert.equal(e.bien("admin", "getAll").reuniones[0].participantes[0].userId, "F03");
+  assert.equal(e.bien("tres", "reunionesActivas").reuniones.length, 1);
+  e.mal("ERROR", "tres", "remove", { col: "reuniones", id: "r1" });
+  e.bien("admin", "remove", { col: "reuniones", id: "r1" });
+});
+
+test("fichas de traspaso: no se eliminan y solo acceso total reinicia o autoriza", () => {
+  const e = conEstudiantes();
+  e.bien("admin", "save", { col: "traspasos", id: "t1", data: { id: "t1", course: "1° Básico A", anio: 2026, secciones: { ritmo: { texto: "bien", mod: 1 } } } });
+  e.mal("FORBIDDEN", "admin", "remove", { col: "traspasos", id: "t1" });
+  e.mal("FORBIDDEN", "tres", "reiniciarTraspaso", { id: "t1" });
+  assert.equal(e.bien("admin", "reiniciarTraspaso", { id: "t1" }).reiniciada, 1);
+  assert.deepEqual(e.bien("admin", "getAll").traspasos, []);
+});
+
+test("dos personas editan secciones distintas del traspaso sin borrarse", () => {
+  const e = conEstudiantes();
+  e.bien("admin", "save", { col: "traspasos", id: "t2", data: { id: "t2", course: "1° Básico A", asignaciones: { b: { userId: "F03" } }, secciones: { a: { texto: "A", mod: 5 } } } });
+  e.mal("FORBIDDEN", "uno", "save", { col: "traspasos", id: "t2", merge: true, data: { id: "t2", secciones: {} } });
+  e.bien("tres", "save", { col: "traspasos", id: "t2", data: { id: "t2", course: "1° Básico A", secciones: { b: { texto: "B", mod: 6 } } } });
+  const t = e.bien("admin", "getAll").traspasos[0];
+  assert.equal(t.secciones.a.texto, "A"); assert.equal(t.secciones.b.texto, "B");
+});
+
+test("un año cerrado no se modifica ni se marca desde la página", () => {
+  const e = conEstudiantes();
+  e.mal("ERROR", "admin", "save", { col: "interventions", id: "v", data: { id: "v", studentId: "s1", anioArchivo: 2025 } });
+});
+
+test("contexto para planificación: exige clave y no entrega datos de estudiantes", () => {
+  const e = conEstudiantes();
+  e.bien("admin", "save", { col: "traspasos", id: "t3", data: { id: "t3", course: "1° Básico A", anio: 2026, ritmo: "bueno", secciones: { tray_ped: { texto: "Curso lector" }, pie: { texto: "Alumno Ficticio Uno" } } } });
+  e.mal("ERROR", "", "contextoPlanificacion", { clave: "x" });
+  e.props.CLAVE_PLANIFICACION = "k1";
+  e.mal("ERROR", "", "contextoPlanificacion", { clave: "x" });
+  const [c] = e.bien("", "contextoPlanificacion", { clave: "k1" });
+  assert.equal(c.secciones.tray_ped, "Curso lector");
+  assert.ok(!JSON.stringify(c).includes("Ficticio"));
+});
+
+test("importar en modo complementar no reemplaza lo existente", () => {
+  const e = conEstudiantes();
+  e.bien("admin", "save", { col: "interventions", id: "i9", data: { id: "i9", studentId: "s1", background: "original" } });
+  const r = e.bien("admin", "import", { col: "interventions", modo: "complementar", docs: [{ id: "i9", background: "otro", date: "2026-01-01" }, { id: "i10", studentId: "s1" }] });
+  assert.equal(r.nuevos, 1); assert.equal(r.completados, 1);
+  const i9 = e.bien("admin", "getAll").interventions.find((x) => x.id === "i9");
+  assert.equal(i9.background, "original"); assert.equal(i9.date, "2026-01-01");
+  e.mal("ERROR", "tres", "import", { col: "interventions", docs: [] });
+  assert.equal(e.bien("admin", "import", { col: "users", docs: [{ id: "x" }] }).saved, 0);
+});
+
+test("la IA y las fichas de matrícula exigen configuración en Propiedades del Script", () => {
+  const e = conEstudiantes();
+  assert.equal(e.bien("admin", "getAll").variables.aiConfigured, false);
+  e.mal("ERROR", "admin", "ai", { prompt: "hola" });
+  e.mal("CONFIG", "admin", "fichasEstado");
+  e.mal("ERROR", "admin", "changePassword", { password: "1234" });
 });

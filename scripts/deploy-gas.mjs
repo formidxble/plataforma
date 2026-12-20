@@ -34,6 +34,7 @@ const SPECS = {
   "api-trayectoria": {
     shared: ["BaseMaestra.gs", "AuthCore.gs", "SyncCore.gs"],
     entry: "apps/api-trayectoria/Code.gs",
+    extra: ["apps/api-trayectoria/Acciones.gs"],
   },
 };
 
@@ -49,7 +50,8 @@ function buildBundle(name) {
     fs.copyFileSync(path.join(GAS_DIR, file), path.join(outDir, file));
   }
   fs.copyFileSync(path.join(GAS_DIR, spec.entry), path.join(outDir, "Code.gs"));
-  console.log(`✓ Paquete armado: packages/core-gas/.build/${name} (${spec.shared.length + 1} archivos .gs)`);
+  for (const file of spec.extra || []) fs.copyFileSync(path.join(GAS_DIR, file), path.join(outDir, path.basename(file)));
+  console.log(`✓ Paquete armado: packages/core-gas/.build/${name} (${spec.shared.length + 1 + (spec.extra || []).length} archivos .gs)`);
   return outDir;
 }
 
@@ -61,7 +63,7 @@ function runClasp(args, cwd) {
 }
 
 // Archivos .gs/.js que este repositorio reemplaza. Cualquier otro archivo remoto detiene la subida.
-const CONOCIDOS = new Set(["Code", "Código", "Codigo", "BaseMaestra", "AuthCore", "SyncCore"].map((n) => n.normalize("NFC")));
+const CONOCIDOS = new Set(["Code", "Código", "Codigo", "BaseMaestra", "AuthCore", "SyncCore", "Acciones"].map((n) => n.normalize("NFC")));
 
 /** Descarga lo que hay hoy en Apps Script, lo guarda como respaldo y conserva sus .html y su manifiesto. */
 function respaldarRemoto(name, scriptId, dir, stamp) {

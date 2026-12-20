@@ -38,5 +38,15 @@ No publiques desde la cuenta personal: la app web se ejecuta como quien la publi
 ## Dónde quedan los datos del estudiante
 `Base_Maestra/00_Estudiantes` guarda identificación, curso y contacto. La ficha completa (PIE, salud, notas) va en `Registros_AAAA/fichas`.
 
-## Acciones de Trayectoria sin migrar
-Responden "todavía no está disponible": `ai`, `upload`, `file`, `foto`/`subirFoto`/`quitarFoto`, `import`, `registrarEvento`, `registrarInasistencias`, `registrarSuspension`, certificados, documentos, correos, `fichas*`, reuniones con PIN, `cerrarAnio`, `exportarTodo`/`restaurarTodo`, `iaClave*`, `accesosUsuarios`, `espacio`, `ocrPagina`, `reiniciarTraspaso`.
+## Funciones de Trayectoria en `apps/api-trayectoria/Acciones.gs`
+Todas las acciones del backend anterior están migradas, con el alcance por curso aplicado también a fotos, documentos, certificados y fichas de matrícula. Necesitan estas Propiedades del Script:
+- `TRAY_EVIDENCIAS_FOLDER_ID`: carpeta de fotos, documentos, certificados y respaldos de cierre de año (obligatoria para subir archivos).
+- `FICHAS_SHEET_ID`: planilla «Fichas de Matrícula» (hoja `Fichas`), compartida con la cuenta que publica.
+- Opcionales: `CORREO_CONTACTO` (si falta, el correo de quien publica), `NOMBRE_REMITENTE`, `LOGO_CORREO_URL`, `CLAVE_PLANIFICACION` (se crea con `crearClavePlanificacion`).
+- Las API Keys de IA se agregan desde Administración > IA; no se escriben a mano ni van al repositorio.
+
+Diferencias con el backend anterior:
+- El ingreso es solo con Google: `changePassword` y `{CLAVE}` en los avisos responden con un mensaje.
+- Funcionarios y cursos se editan en Base_Maestra: importar o restaurar los omite.
+- Reiniciar fichas de traspaso y autorizar a otros lo hace quien tiene `acceso_total` (antes, una cuenta fija).
+- Los reemplazos de funcionarios (`reemplazaA`) todavía no se aplican al calcular permisos.

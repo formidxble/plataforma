@@ -32,6 +32,7 @@ var CURSOS_TRAY = ['Pre -Kínder', 'Kínder'].concat(
 );
 
 var _TRAY_SS = {};
+var AUDIT = null; // las funciones de Acciones.gs dejan aquí lo que va a la bitácora
 
 function traySs_(propKey) {
   if (_TRAY_SS[propKey]) return _TRAY_SS[propKey];
@@ -232,6 +233,7 @@ function mapaCursos_(estudiantes) {
 function visibles_(user, col, docs, alc, cursoDe) {
   if (soloRapido_(user)) return [];
   docs = docs.filter(function (d) { return enAlcance_(user, alc, cursoDe, col, d); });
+  if (col === 'reuniones') return docs.map(function (r) { return reunionVisible_(user, r); });
   if (col !== 'interventions') return docs;
   return docs.map(function (it) {
     return puedeVerConfidencial_(user, it) ? it : {
@@ -262,10 +264,25 @@ function validarEscritura_(user, op, previo, ctx) {
   }
   if (col === 'knowledgeDocs' || col === 'variables') {
     if (!tiene_(user, 'configurar_sistema')) fail_('No tiene permiso para configurar el sistema.', 'FORBIDDEN');
+    if (col === 'variables' && 'traspasoReinicio' in data && JSON.stringify(data.traspasoReinicio) !== JSON.stringify((previo || {}).traspasoReinicio) && !esAdminTotal_(user)) {
+      fail_('Solo un administrador con acceso total autoriza quién puede reiniciar una ficha de traspaso.', 'FORBIDDEN');
+    }
+    return;
+  }
+  bloqueoArchivo_(col, previo, data);
+  if (col === 'reuniones') {
+    checkReunion_(user, data, previo); // los invitados escriben aunque la reunión sea de otro curso
+    if (!previo && !enAlcance_(user, ctx.alc, ctx.cursoDe, col, data)) fail_('El registro no pertenece a sus cursos asignados.', 'FORBIDDEN');
     return;
   }
   var edita = tiene_(user, 'editar_fichas'), agrega = tiene_(user, 'agregar_entrevistas');
-  if (!edita && !agrega) fail_('Su perfil es de solo lectura.', 'FORBIDDEN');
+  var asignadoTraspaso = col === 'traspasos' && previo && Object.keys(previo.asignaciones || {}).some(function (k) {
+    var a = previo.asignaciones[k] || {};
+    return String(a.userId) === String(user.id) || (a.otros || []).some(function (o) { return String(o.userId) === String(user.id); });
+  });
+  if (!edita && !agrega && !asignadoTraspaso) fail_('Su perfil es de solo lectura.', 'FORBIDDEN');
+  if (col === 'traspasos' && !edita && !tiene_(user, 'gestionar_usuarios') && !asignadoTraspaso) fail_('Solo el equipo autorizado o quien tenga una sección asignada puede editar esta ficha de traspaso.', 'FORBIDDEN');
+  if ((col === 'reports' || col === 'evidences') && esPie_(col, data, previo) && !puedePie_(user)) fail_('Solo el Equipo PIE y los administrativos pueden modificar el trabajo PIE. Los demás funcionarios pueden verlo.', 'FORBIDDEN');
   if (col === 'students') {
     if (!previo && !tiene_(user, 'gestionar_usuarios') && !edita) fail_('No tiene permiso para crear estudiantes.', 'FORBIDDEN');
     if (previo && !op.merge && !edita) fail_('No tiene permiso para reemplazar la ficha.', 'FORBIDDEN');
@@ -335,7 +352,7 @@ function leerVariables_() {
 function variablesPublicas_() {
   var v = leerVariables_();
   return Object.assign({ appName: 'Trayectoria Escolar', appTagline: 'Colegio Marina de Chile', schoolLogo: 'img/logo-colegio.png', slepLogo: 'img/logo-slep.png', diasTotalesClases: 180 }, v, {
-    soloGoogle: true, aiConfigured: false // la IA aún no está migrada a este backend
+    soloGoogle: true, aiConfigured: groqKeys_().length > 0
   });
 }
 
@@ -356,6 +373,12 @@ function datosParaUsuario_(user) {
   REGISTROS_COLS.concat(PLANES_COLS).forEach(function (col) {
     out[col] = rapido ? [] : visibles_(user, col, leerJsonShard_(col), alc, cursoDe);
   });
+  if (rapido) { // solo lo que la misma persona registró, sus certificados por asignar y las reuniones a las que la invitaron
+    var yo = String(user.id);
+    out.interventions = leerJsonShard_('interventions').filter(function (i) { return String(i.professionalId) === yo && i.type !== 'Activación de Protocolo'; });
+    out.evidences = leerJsonShard_('evidences').filter(function (e) { return e.pendiente && String(e.uploaderId) === yo; });
+    out.reuniones = leerJsonShard_('reuniones').filter(function (r) { return estaInvitado_(user, r); }).map(function (r) { return reunionVisible_(user, r); });
+  }
   return out;
 }
 
@@ -405,6 +428,8 @@ function guardarLote_(user, ops) {
         validarEscritura_(user, op, prev, ctx);
         // La configuración siempre se combina: un guardado parcial no puede borrar el resto
         var doc = (op.merge || col === 'variables') && prev ? Object.assign({}, prev, data) : Object.assign({}, data);
+        if (col === 'reuniones') marcaCierreReunion_(prev, doc);
+        if (col === 'traspasos' && prev) mezclaTraspaso_(prev, doc);
         resultados.push(prepararJson_(t, id, doc));
       }
       detalle.push((SECCIONES_TRAY[col] || col) + ' ' + id);
@@ -559,11 +584,24 @@ function eliminar_(user, col, idRaw) {
       var fila = filaObjeto_(tj, id);
       if (!fila) return { removed: 0 };
       var doc = unirJson_('datos_json', fila) || {};
+      if (col === 'traspasos') fail_('Una ficha de traspaso no se elimina: solo puede reiniciarse.', 'FORBIDDEN');
+      bloqueoArchivo_(col, doc, null);
+      if (col === 'reuniones') puedeEliminarReunion_(user, doc);
+      if ((col === 'reports' || col === 'evidences') && esPie_(col, null, doc) && !puedePie_(user)) fail_('Solo el Equipo PIE y los administrativos pueden eliminar trabajo PIE.', 'FORBIDDEN');
+      if (col === 'interventions' && (doc.cartaMeta || /carta/i.test(String(doc.type || ''))) && String(doc.professionalId) !== String(user.id) && !esAdminTotal_(user)) fail_('Solo quien creó la carta o un administrador con acceso total puede eliminarla.', 'FORBIDDEN');
       var alc = alcance_(user);
       validarEscritura_(user, { col: col, data: {}, merge: true }, doc, { alc: alc, cursoDe: alc ? mapaCursos_(leerEstudiantesMaestra_()) : {} });
-      var autor = [doc.professionalId, doc.creatorId].map(String).indexOf(String(user.id)) >= 0;
-      if (!tiene_(user, 'editar_fichas') && !tiene_(user, 'configurar_sistema') && !autor) fail_('Solo puede eliminar sus propios registros.', 'FORBIDDEN');
+      var autor = [doc.professionalId, doc.creatorId, doc.uploaderId].map(String).indexOf(String(user.id)) >= 0;
+      if (col !== 'reuniones' && !tiene_(user, 'editar_fichas') && !tiene_(user, 'configurar_sistema') && !autor) fail_('Solo puede eliminar sus propios registros.', 'FORBIDDEN');
       tj.sh.deleteRow(tj.idx[id] + 2);
+      if (col === 'evidences' && doc.storage === 'drive' && doc.driveId) {
+        // Solo va a la papelera lo que está en la carpeta del sistema; lo vinculado desde carpetas del equipo nunca se borra
+        try { var f = DriveApp.getFileById(doc.driveId); if (enArchivo_(f)) f.setTrashed(true); } catch (e) { /* ya no existe */ }
+      }
+      if (col === 'evidences' && doc.categoria === 'certificado' && doc.studentId) {
+        var st = estudiantePorId_(doc.studentId);
+        if (st) { st.justificativos = (st.justificativos || []).filter(function (j) { return j.evidenceId !== doc.id; }); escribirEstudiantes_([st]); }
+      }
     }
     auditar_(user, 'Eliminación', col, id, '');
     return { removed: 1 };
@@ -656,10 +694,15 @@ function doPost(e) {
     var req = JSON.parse(e.postData.contents);
     if (req.action === 'bootstrap') return jsonOut_({ ok: true, data: bootstrap_() });
     if (req.action === 'loginGoogle') return jsonOut_({ ok: true, data: loginGoogle_(req) });
+    var propia = function (t) { return Object.prototype.hasOwnProperty.call(t, req.action) ? t[req.action] : null; };
+    if (propia(PUBLICAS_EXTRA)) return jsonOut_({ ok: true, data: propia(PUBLICAS_EXTRA)(req) });
     var user = autenticarSesionTray_(req);
-    var fn = Object.prototype.hasOwnProperty.call(ACCIONES_TRAY, req.action) ? ACCIONES_TRAY[req.action] : null;
-    if (!fn) fail_('Esta función todavía no está disponible en la plataforma nueva (' + String(req.action).slice(0, 40) + ').', 'NO_MIGRADA');
-    return jsonOut_({ ok: true, data: fn(req, user) });
+    var fn = propia(ACCIONES_TRAY) || propia(ACCIONES_EXTRA);
+    if (!fn) fail_('Acción desconocida (' + String(req.action).slice(0, 40) + ').', 'NO_MIGRADA');
+    AUDIT = null;
+    var data = fn(req, user);
+    if (AUDIT) auditar_(user, AUDIT.accion, AUDIT.seccion, AUDIT.registro === undefined ? '' : String(AUDIT.registro), AUDIT.detalle);
+    return jsonOut_({ ok: true, data: data });
   } catch (err) {
     if (!err.code) console.error(err);
     return jsonOut_({ ok: false, error: err.message, code: err.code || 'ERROR' });
