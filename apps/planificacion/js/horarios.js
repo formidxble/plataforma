@@ -68,7 +68,8 @@ Object.assign(P, {
     return `<header class="page__head"><div><h1>Horarios por curso</h1><p class="lede">Elija una asignación por ubicar y la grilla le muestra dónde cabe. Haga clic en un bloque para moverlo, fijarlo o quitarlo.</p></div>
       <div class="row-actions"><button class="btn" onclick="P.abrirGenerar()">${ico('wand-2')}Generar automáticamente</button>
       <label class="btn">${ico('upload')}Importar horarios (Excel)<input type="file" accept=".xlsx,.xls" hidden onchange="P.abrirImportarHorarios(this.files[0]); this.value=''"></label>
-      <button class="btn" onclick="P.exportarHorariosCursos()">${ico('file-spreadsheet')}Exportar Excel</button></div></header>
+      <button class="btn" onclick="P.exportarHorariosCursos('utp')">${ico('file-spreadsheet')}Excel UTP</button>
+      <button class="btn btn--primary" onclick="P.exportarHorariosCursos('oficial')">${ico('file-spreadsheet')}Excel Oficial</button></div></header>
       <section class="panel"><div class="toolbar">
         <div class="row-actions"><button class="icon-btn" aria-label="Curso anterior" onclick="P.irCurso(${idx - 1})" ${idx <= 0 ? 'disabled' : ''}>${ico('chevron-left')}</button>
         <select class="input" onchange="S.sel.curso=this.value; S.hsel=null; P.render()" aria-label="Curso">${cursos.map(x => `<option value="${esc(x.id)}" ${same(x.id, c.id) ? 'selected' : ''}>${esc(x.nombre)}</option>`).join('')}</select>
@@ -337,20 +338,23 @@ Object.assign(P, {
   // OCUPACIÓN DE ESPACIOS
   // =================================================================
   vista_espacios() {
-    const esp = Q.espacios();
-    if (!S.sel.espacio || !Q.espacio(S.sel.espacio)) S.sel.espacio = esp[0]?.id;
+    const sedes = Q.sedes();
+    const fSede = S.filtro.sedeOcu || '';
+    const esp = fSede ? Q.espaciosDeSede(fSede) : Q.espacios();
+    if (!S.sel.espacio || !esp.some(x => same(x.id, S.sel.espacio))) S.sel.espacio = esp[0]?.id;
     const e = Q.espacio(S.sel.espacio);
     const items = [];
     S.sesiones.forEach(s => { const u = s.u ? this.unidad(s.u) : null; if (!u || !u.espacios.includes(String(e?.id))) return; const iv = this.intervalo(s); if (iv) items.push({ dia: s.dia, ...iv, texto: `${this.resumirCursos(u.cursos)}\n${u.etiqueta}`, s }); });
-    // cursos que tienen esta sala como propia
     const propios = S.cursos.filter(c => same(c.sala, e?.id));
     const usoTot = items.reduce((t, i) => t + (i.fin - i.ini), 0) / 45;
-    return `<header class="page__head"><div><h1>Ocupación de espacios</h1><p class="lede">Qué curso está en cada sala y recinto, bloque por bloque. Sirve para detectar salas compartidas entre jornadas (por ejemplo, JEC hasta las 15:00 y jornada tarde desde las 14:00).</p></div></header>
-      <section class="panel"><div class="toolbar"><select class="input" onchange="S.sel.espacio=this.value; P.render()" aria-label="Espacio">${esp.map(x => `<option value="${esc(x.id)}" ${same(x.id, e?.id) ? 'selected' : ''}>${esc(x.nombre)} (${esc((TIPOS_SALA.find(t => t[0] === x.tipo) || ['', x.tipo])[1])})</option>`).join('')}</select>
-      <div class="chips">${chip(`Capacidad: ${e?.capacidad || 1} curso(s) a la vez`)}${chip(`Uso: ${fmtN(usoTot, 0)} h pedagógicas por semana`, 'ink')}${propios.length ? chip('Sala de ' + propios.map(c => c.nombre).join(', '), 'conv') : ''}</div></div>
+    return `<header class="page__head"><div><h1>Ocupación de espacios</h1><p class="lede">Qué curso está en cada sala y recinto, bloque por bloque y por sede. Sirve para detectar salas compartidas entre jornadas.</p></div></header>
+      <section class="panel"><div class="toolbar">
+      ${sedes.length > 1 ? `<select class="input" onchange="S.filtro.sedeOcu=this.value; S.sel.espacio=''; P.render()" aria-label="Sede"><option value="">Todas las sedes</option>${options(sedes.map(sd => [sd.id, sd.nombre]), fSede)}</select>` : ''}
+      <select class="input" onchange="S.sel.espacio=this.value; P.render()" aria-label="Espacio">${esp.map(x => `<option value="${esc(x.id)}" ${same(x.id, e?.id) ? 'selected' : ''}>${esc(x.nombre)} · ${esc(Q.nombreSede(x.sede))} (${esc((TIPOS_SALA.find(t => t[0] === x.tipo) || ['', x.tipo])[1])})</option>`).join('')}</select>
+      <div class="chips">${chip(Q.nombreSede(e?.sede), 'neutral')}${chip(`Capacidad: ${e?.capacidad || 1} curso(s) a la vez`)}${chip(`Uso: ${fmtN(usoTot, 0)} h pedagógicas por semana`, 'ink')}${propios.length ? chip('Sala de ' + propios.map(c => c.nombre).join(', '), 'conv') : ''}</div></div>
       ${this.grillaTiempo(items, { vacio: 'Libre' })}</section>
-      <section class="panel"><h2>${ico('layout-grid')}Resumen de todos los espacios</h2><div class="table-wrap"><table class="table table--dense"><thead><tr><th>Espacio</th><th>Tipo</th><th>Cursos que la tienen como sala</th>${DIAS_C.map(d => `<th class="t-num">${d}</th>`).join('')}<th class="t-num">Total</th></tr></thead><tbody>
-      ${esp.map(x => { const porDia = [0, 0, 0, 0, 0]; S.sesiones.forEach(s => { const u = s.u ? this.unidad(s.u) : null; if (u && u.espacios.includes(String(x.id))) porDia[s.dia] += s.len || 1; }); return `<tr><td><button class="link-btn" onclick="S.sel.espacio='${esc(x.id)}'; P.render()">${esc(x.nombre)}</button></td><td class="small">${esc((TIPOS_SALA.find(t => t[0] === x.tipo) || ['', x.tipo])[1])}</td><td class="small">${esc(S.cursos.filter(c => same(c.sala, x.id)).map(c => c.nombre).join(', ') || '—')}</td>${porDia.map(n => `<td class="t-num num">${n || ''}</td>`).join('')}<td class="t-num num"><strong>${porDia.reduce((a, b) => a + b, 0) || ''}</strong></td></tr>`; }).join('')}
+      <section class="panel"><h2>${ico('layout-grid')}Resumen de espacios${fSede ? ' · ' + esc(Q.nombreSede(fSede)) : ''}</h2><div class="table-wrap"><table class="table table--dense"><thead><tr><th>Espacio</th><th>Sede</th><th>Tipo</th><th>Cursos que la tienen como sala</th>${DIAS_C.map(d => `<th class="t-num">${d}</th>`).join('')}<th class="t-num">Total</th></tr></thead><tbody>
+      ${esp.map(x => { const porDia = [0, 0, 0, 0, 0]; S.sesiones.forEach(s => { const u = s.u ? this.unidad(s.u) : null; if (u && u.espacios.includes(String(x.id))) porDia[s.dia] += s.len || 1; }); return `<tr><td><button class="link-btn" onclick="S.sel.espacio='${esc(x.id)}'; P.render()">${esc(x.nombre)}</button></td><td class="small">${esc(Q.nombreSede(x.sede))}</td><td class="small">${esc((TIPOS_SALA.find(t => t[0] === x.tipo) || ['', x.tipo])[1])}</td><td class="small">${esc(S.cursos.filter(c => same(c.sala, x.id)).map(c => c.nombre).join(', ') || '—')}</td>${porDia.map(n => `<td class="t-num num">${n || ''}</td>`).join('')}<td class="t-num num"><strong>${porDia.reduce((a, b) => a + b, 0) || ''}</strong></td></tr>`; }).join('')}
       </tbody></table></div></section>`;
   },
 

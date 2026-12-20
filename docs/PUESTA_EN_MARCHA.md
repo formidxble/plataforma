@@ -44,11 +44,19 @@ Ojo: con la nómina importada, toda persona con correo institucional puede entra
 - Entra a Trayectoria con cuentas de distintos perfiles (jefe, PIE, convivencia, funcionario) y revisa qué ve cada una.
 - Sin servidor, la v2 se puede revisar con datos ficticios agregando `?demo=1` a la dirección.
 
-## 6. Planificación (dotación, horarios y entrega de carga)
-Módulo aparte en `/planificacion/`. Se abre desde Gestión con el ícono de calendario de la barra superior (solo administradores) y usa la misma sesión de Google de la plataforma. Los datos van a pestañas ocultas `plan<año>_<colección>` de la hoja de Gestión (Gestion_2026).
+## 6. Planificación (base de dotación, sedes, horarios y entrega de carga)
+Módulo de uso exclusivo de Administración/UTP en `/planificacion/`. Se abre desde Gestión con el ícono de calendario de la barra superior (solo administradores) y usa la misma sesión de Google de la plataforma.
 
-1. En el proyecto **api-gestion** → Configuración del proyecto → Propiedades del script, agrega `PLANIFICACION_CORREOS` con los correos autorizados, separados por coma. Esa cuenta también debe poder entrar a Gestión.
-2. Publica una **nueva versión** de api-gestion (Implementar → Gestionar implementaciones → editar → Nueva versión).
-3. Entra a la plataforma → Gestión → ícono de calendario. En «Año, respaldo y plataforma» debería decir conectado. Sin permiso o sin la versión nueva, el módulo funciona igual, pero guarda solo en ese navegador.
+1. En el proyecto **api-gestion** → Configuración del proyecto → Propiedades del script:
+   - Agrega `PLANIFICACION_CORREOS` con los correos autorizados, separados por coma. Esa cuenta también debe poder entrar a Gestión.
+   - *(Recomendado)* Agrega `DOTACION_SHEET_ID` con el ID del libro dedicado `04_Dotacion/Dotacion_UTP.gsheet` (lo crea automáticamente `InstalarDrive.gs` o una hoja vacía de Drive). Si no se configura, guarda como respaldo en pestañas ocultas `plan<año>_<colección>` de Gestión.
+2. Publica una **nueva versión** de **api-gestion** (Implementar → Gestionar implementaciones → editar → Nueva versión).
+3. Entra a la plataforma → Gestión → ícono de calendario. En «Año, respaldo y plataforma» debería decir conectado.
+4. **Sedes, espacios y bloques:** en *Cursos, sedes y bloques* todos los espacios comienzan en **Sede Matriz**; puedes agregar sedes adicionales, mover o crear salas por sede y editar visualmente los bloques horarios de cada jornada.
+5. **Configurar la plataforma desde Dotación:** en *Resumen* o *Año, respaldo y plataforma*, usa **Vincular IDs** (enlaza con `Base_Maestra`) y **Simular y publicar** para actualizar nómina (`04_Funcionarios`, sin exponer RUT ni vacantes), sedes/espacios (`05_Espacios_Edificios`), cursos (`06_Cursos`), matriz de reuniones (`07_Matriz_Fija_Semanal`), horarios docentes completos (`08_Bloques_Docentes`) y `cursos_asignados` en `00_Permisos`. Puedes indicar el ID de `Gestion_2027` para publicar 2027 sin tocar `Gestion_2026`.
+6. **Exportadores Excel:**
+   - **DOTACIÓN 2027** (`SR` con resumen, `Carga`, `PIE`, `PIE sin JEC`, `Carga PIE`, `Docentes`, `6535`, `Sedes y Espacios` y `Asignaciones` reimportable).
+   - **Horarios por curso** (versión **Oficial** por ciclo o versión **UTP** con códigos docentes).
+   - **Entrega de Carga (1 profesor por hoja)** y **Horario Docente (1 profesor por hoja)** en dos libros separados.
 
 La sesión de Google dura una hora: si vence, vuelve a la plataforma, entra de nuevo y abre Planificación desde Gestión en la misma pestaña. Los cambios hechos mientras tanto quedan en el navegador y se suben al reconectar.

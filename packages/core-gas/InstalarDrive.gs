@@ -71,6 +71,7 @@ function instalarPlataformaCompleta() {
   var dirMaterial = obtenerOCrearCarpeta_(root, '01_Material');
   var dirGestion = obtenerOCrearCarpeta_(root, '02_Gestion');
   var dirTray = obtenerOCrearCarpeta_(root, '03_Trayectoria');
+  var dirDotacion = obtenerOCrearCarpeta_(root, '04_Dotacion');
   var dirEvidencias = obtenerOCrearCarpeta_(dirTray, 'Evidencias_' + ANIO_ACTUAL);
 
   var ssMaestra = obtenerOCrearSheet_(dirMaestra, 'Base_Maestra', ESQUEMA_MAESTRA);
@@ -78,6 +79,7 @@ function instalarPlataformaCompleta() {
   var ssGestion = obtenerOCrearSheet_(dirGestion, 'Gestion_' + ANIO_ACTUAL, ESQUEMA_GESTION);
   var ssRegistros = obtenerOCrearSheet_(dirTray, 'Registros_' + ANIO_ACTUAL, ESQUEMA_TRAYECTORIA_REGISTROS);
   var ssPlanes = obtenerOCrearSheet_(dirTray, 'Planes_' + ANIO_ACTUAL, ESQUEMA_TRAYECTORIA_PLANES);
+  var ssDotacion = obtenerOCrearSheet_(dirDotacion, 'Dotacion_UTP', { '00_Info': ['clave', 'valor'] });
 
   // Registrar dueño como administrador total en 00_Permisos si está vacío
   var owner = Session.getEffectiveUser().getEmail().toLowerCase();
@@ -98,6 +100,7 @@ function instalarPlataformaCompleta() {
     TRAY_REGISTROS_SHEET_ID: ssRegistros.getId(),
     TRAY_PLANES_SHEET_ID: ssPlanes.getId(),
     TRAY_EVIDENCIAS_FOLDER_ID: dirEvidencias.getId(),
+    DOTACION_SHEET_ID: ssDotacion.getId(),
     GOOGLE_CLIENT_ID: '869577008731-caerolmm4ch1gj1sprhmibkifljajll1.apps.googleusercontent.com',
     DOMINIO: 'andaliensur.cl'
   };
@@ -113,6 +116,7 @@ function instalarPlataformaCompleta() {
   Logger.log('TRAY_REGISTROS_ID:  ' + ssRegistros.getId() + ' -> ' + ssRegistros.getUrl());
   Logger.log('TRAY_PLANES_ID:     ' + ssPlanes.getId() + ' -> ' + ssPlanes.getUrl());
   Logger.log('TRAY_EVIDENCIAS_ID: ' + dirEvidencias.getId() + ' -> ' + dirEvidencias.getUrl());
+  Logger.log('DOTACION_SHEET_ID:  ' + ssDotacion.getId() + ' -> ' + ssDotacion.getUrl());
   Logger.log('=======================================================');
   return vars;
 }

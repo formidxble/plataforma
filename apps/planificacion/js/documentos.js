@@ -3,7 +3,9 @@
  */
 'use strict';
 // =====================================================================
-// DOCUMENTOS: horario del docente, entrega de carga, impresión y planillas Excel
+// DOCUMENTOS: horario del docente (lectivo + no lectivo), entrega de carga,
+// impresión y exportadores Excel (DOTACIÓN 2027, Horarios por curso,
+// Entrega de carga 1 hoja/docente, Horario docente 1 hoja/docente formato VEGA).
 // =====================================================================
 const EXCELJS_URL = 'https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js';
 
@@ -43,33 +45,78 @@ Object.assign(P, {
     document.body.classList.add('is-printing');
     const fin = () => { document.body.classList.remove('is-printing'); box.innerHTML = ''; document.title = t; window.removeEventListener('afterprint', fin); };
     window.addEventListener('afterprint', fin);
-    // esperar a que carguen los logos
     const imgs = [...box.querySelectorAll('img')].filter(i => !i.complete);
     Promise.all(imgs.map(i => new Promise(r => { i.onload = i.onerror = r; setTimeout(r, 1500); }))).then(() => setTimeout(() => window.print(), 50));
   },
 
   // ===================================================================
-  // HORARIO DEL DOCENTE
+  // HORARIO DEL DOCENTE (lectivo + bloques no lectivos + colación)
   // ===================================================================
   vista_docente() {
     if (!S.docentes.length) return `<header class="page__head"><div><h1>Horario del docente</h1></div></header><section class="panel">${empty('contact', 'Importe la DOTACIÓN o agregue docentes primero.')}</section>`;
     const sel = this.selectorDocente('docente'); const d = Q.docente(S.sel.docente);
     const an = this.analizar(); const choques = an.choques.filter(c => c.msg.includes(Q.nombreDoc(d.id)));
-    return `<header class="page__head"><div><h1>Horario del docente</h1><p class="lede">Mismo formato de "Horarios de docentes": horas de contrato, distribución de horas no lectivas (recreos, preparación y colaboración) y el horario semanal con clases y actividades.</p></div>
-      <div class="row-actions"><button class="btn" onclick="P.imprimir(P.docHorario(S.sel.docente), 'Horario ' + Q.nombreDoc(S.sel.docente))">${ico('printer')}Imprimir</button><button class="btn" onclick="P.imprimirTodos('horario')">${ico('printer')}Imprimir todos</button><button class="btn btn--primary" onclick="P.exportarHorariosDocentes()">${ico('file-spreadsheet')}Exportar Excel</button></div></header>
-      <section class="panel"><div class="toolbar">${sel}<div class="row-actions"><button class="btn btn--sm" onclick="P.editarDocente('${esc(d.id)}')">${ico('pencil')}Editar docente</button><button class="btn btn--sm" onclick="P.ir('entrega')">${ico('file-signature')}Entrega de carga</button></div></div>
+    const misBloques = this.bloquesDocDe(d.id);
+    return `<header class="page__head"><div><h1>Horario del docente</h1><p class="lede">Formato "Horarios de docentes": horas de contrato, distribución 65/35, clases, bloques no lectivos (preparación, colaboración, colación) y cálculo de entrada, salida y horas trabajadas.</p></div>
+      <div class="row-actions"><button class="btn" onclick="P.imprimir(P.docHorario(S.sel.docente), 'Horario ' + Q.nombreDoc(S.sel.docente))">${ico('printer')}Imprimir</button><button class="btn" onclick="P.imprimirTodos('horario')">${ico('printer')}Imprimir todos</button><button class="btn btn--primary" onclick="P.exportarHorariosDocentes()">${ico('file-spreadsheet')}Exportar Excel (1 hoja/docente)</button></div></header>
+      <section class="panel"><div class="toolbar">${sel}<div class="row-actions">
+        <button class="btn btn--sm btn--primary" onclick="P.editarBloqueDoc('${esc(d.id)}', '')">${ico('plus')}Bloque no lectivo / colación</button>
+        <button class="btn btn--sm" onclick="P.autocompletarDocente('${esc(d.id)}')">${ico('sparkles')}Autocompletar no lectivas</button>
+        <button class="btn btn--sm" onclick="P.editarDocente('${esc(d.id)}')">${ico('pencil')}Editar docente</button>
+        <button class="btn btn--sm" onclick="P.ir('entrega')">${ico('file-signature')}Entrega de carga</button></div></div>
         ${choques.length ? `<ul class="pl-lista pl-lista--alerta">${choques.map(c => `<li>${chip(c.tipo, 'proto')} ${esc(c.msg)}</li>`).join('')}</ul>` : ''}
+        ${misBloques.length ? `<div class="subpanel" style="margin-bottom:0.75rem"><div class="panel__head"><strong class="small">Bloques no lectivos individuales (${misBloques.length})</strong><button class="btn btn--sm btn--ghost" onclick="P.limpiarBloquesDoc('${esc(d.id)}')">${ico('eraser')}Limpiar todos</button></div>
+          <div class="chips">${misBloques.map(b => `<span class="chip" data-tone="warn">${esc(DIAS_C[b.dia])} ${esc(b.ini)}–${esc(b.fin)} · ${esc(b.titulo || (TIPOS_BLOQUE_DOC.find(t => t[0] === b.tipo)?.[1] || b.tipo))} <button type="button" class="icon-btn icon-btn--sm" aria-label="Editar" onclick="P.editarBloqueDoc('${esc(d.id)}','${esc(b.id)}')">${ico('pencil')}</button><button type="button" class="icon-btn icon-btn--sm" aria-label="Quitar" onclick="DB.remove('bloquesDoc','${esc(b.id)}'); P.render()">${ico('x')}</button></span>`).join('')}</div></div>` : ''}
         <div class="pl-doc-wrap">${this.docHorario(d.id)}</div></section>`;
   },
+
+  editarBloqueDoc(docId, id = '') {
+    const b = id ? DB.get('bloquesDoc', id) : { docente: docId, dia: 0, ini: '13:30', fin: '14:00', tipo: 'NOLECT', titulo: 'Preparación', sala: '' };
+    if (!b) return;
+    ui.modal({
+      title: id ? 'Editar bloque no lectivo' : `Nuevo bloque · ${Q.nombreDoc(docId)}`,
+      body: `<div class="grid-2">
+        ${field('Tipo de bloque (compatible con Gestión)', `<select class="input" id="bd-tipo" onchange="const t=TIPOS_BLOQUE_DOC.find(x=>x[0]===this.value); if(t && !el('bd-tit').dataset.edit) el('bd-tit').value=t[1];">${options(TIPOS_BLOQUE_DOC, b.tipo || 'NOLECT')}</select>`)}
+        ${field('Etiqueta', `<input class="input" id="bd-tit" value="${esc(b.titulo || '')}" oninput="this.dataset.edit='1'" placeholder="Ej.: Preparación, Colación, Colaborativo PIE">`)}
+        ${field('Día', `<select class="input" id="bd-dia">${DIAS.map((d, i) => `<option value="${i}" ${+b.dia === i ? 'selected' : ''}>${d}</option>`).join('')}${id ? '' : '<option value="todos">Lunes a Viernes</option>'}</select>`)}
+        ${field('Sala / espacio (opcional)', `<select class="input" id="bd-sala"><option value="">—</option>${options(Q.espacios().map(e => [e.id, e.nombre]), b.sala || '')}</select>`)}
+        ${field('Inicio', `<input type="time" class="input num" id="bd-ini" value="${esc(b.ini || '13:30')}">`)}
+        ${field('Término', `<input type="time" class="input num" id="bd-fin" value="${esc(b.fin || '14:00')}">`)}</div>`,
+      onOk: () => {
+        const ini = el('bd-ini').value, fin = el('bd-fin').value;
+        if (!ini || !fin || toMin(fin) <= toMin(ini)) throw new Error('La hora de término debe ser posterior al inicio.');
+        const tipo = el('bd-tipo').value;
+        const titulo = el('bd-tit').value.trim() || (TIPOS_BLOQUE_DOC.find(t => t[0] === tipo)?.[1] || tipo);
+        const sala = el('bd-sala').value;
+        const diaVal = el('bd-dia').value;
+        if (diaVal === 'todos') {
+          DB.putMany('bloquesDoc', [0, 1, 2, 3, 4].map(dia => ({ id: newId('BD'), docente: String(docId), dia, ini, fin, tipo, titulo, sala })));
+        } else {
+          DB.put('bloquesDoc', { id: id || newId('BD'), docente: String(docId), dia: +diaVal, ini, fin, tipo, titulo, sala });
+        }
+        toast('Bloque guardado.'); this.render();
+      }
+    });
+  },
+  autocompletarDocente(docId) {
+    const n = this.autocompletarNoLectivasDocente(docId);
+    toast(n ? `Se agregaron ${n} bloques (colación / preparación / colaboración).` : 'No fue necesario agregar bloques (ya está cubierto o sin huecos).');
+    this.render();
+  },
+  limpiarBloquesDoc(docId) {
+    ui.confirm(`¿Quitar todos los bloques no lectivos individuales de ${Q.nombreDoc(docId)}?`, () => {
+      DB.removeWhere('bloquesDoc', b => same(b.docente, docId));
+      this.render();
+    }, 'Limpiar');
+  },
+
   docHorario(id) {
     const d = Q.docente(id); if (!d) return '';
     const c = this.cargaDocente(id); const nl = this.noLectivas(id); const cfg = DB.cfg();
     const items = this.horarioDocente(id);
     const clases = items.filter(i => i.tipo === 'clase');
     const minClases = clases.reduce((t, i) => t + (i.fin - i.ini), 0);
-    // asistencia por día: entrada, salida y permanencia
-    const dias = DIAS.map((_, k) => { const xs = items.filter(i => i.dia === k && i.tipo !== 'bloqueo'); if (!xs.length) return null; const e = Math.min(...xs.map(i => i.ini)), s = Math.max(...xs.map(i => i.fin)); return { e, s, perm: s - e }; });
-    const permTot = dias.reduce((t, x) => t + (x ? x.perm : 0), 0);
+    const jor = this.resumenJornadaDocente(id);
     const ubicadasPed = Math.round(minClases / 45 * 10) / 10;
     return `<article class="doc pl-doc">${this.docEncabezado()}
       <h1 class="doc-title">HORARIO DOCENTE ${esc(cfg.anio)}</h1>
@@ -86,9 +133,10 @@ Object.assign(P, {
       <h4 class="doc-h">Horario semanal</h4>
       ${this.grillaTiempo(items, { vacio: '' })}
       <table class="doc-table doc-table--center pl-doc-asis"><thead><tr><th></th>${DIAS.map(x => `<th>${x}</th>`).join('')}<th>Semana</th></tr></thead><tbody>
-        <tr><th>Entrada</th>${dias.map(x => `<td>${x ? fmtMin(x.e) : ''}</td>`).join('')}<td></td></tr>
-        <tr><th>Salida</th>${dias.map(x => `<td>${x ? fmtMin(x.s) : ''}</td>`).join('')}<td></td></tr>
-        <tr><th>Permanencia</th>${dias.map(x => `<td>${x ? fmtHM(x.perm) : ''}</td>`).join('')}<td><strong>${fmtHM(permTot)}</strong></td></tr></tbody></table>
+        <tr><th>Entrada</th>${jor.dias.map(x => `<td>${x ? fmtMin(x.entrada) : ''}</td>`).join('')}<td></td></tr>
+        <tr><th>Salida</th>${jor.dias.map(x => `<td>${x ? fmtMin(x.salida) : ''}</td>`).join('')}<td></td></tr>
+        <tr><th>Colación</th>${jor.dias.map(x => `<td>${x && x.colIni != null ? `${fmtMin(x.colIni)}–${fmtMin(x.colFin)}` : ''}</td>`).join('')}<td>${jor.totalColacion ? fmtHM(jor.totalColacion) : '0:00'}</td></tr>
+        <tr><th>Horas trabajadas</th>${jor.dias.map(x => `<td>${x ? fmtHM(x.trabajadas) : ''}</td>`).join('')}<td><strong>${fmtHM(jor.totalTrabajadas)}</strong></td></tr></tbody></table>
       <p class="pl-doc-nota">Horas de clase en el horario: ${fmtN(ubicadasPed)} de ${fmtN(c.aula)} pedagógicas asignadas. Contrato: ${fmtN(c.contrato)} h cronológicas (${fmtHM(c.contrato * 60)} semanales). ${ubicadasPed < c.aula ? 'Hay horas asignadas que todavía no están en el horario.' : ubicadasPed > c.aula ? 'El horario incluye franjas compartidas (por ejemplo, Artes/Música alternadas o electivos), por eso supera las horas asignadas.' : ''}</p>
       ${this.firmas(['Docente', cfg.firmaUtp])}</article>`;
   },
@@ -107,8 +155,8 @@ Object.assign(P, {
   vista_entrega() {
     const t = S.filtro.ent = S.filtro.ent || 'doc';
     const tabs = `<div class="tabs" role="tablist">${[['doc', 'Documento por docente'], ['tabla', 'Planilla consolidada']].map(([k, l]) => `<button class="tab" role="tab" aria-selected="${t === k}" onclick="S.filtro.ent='${k}'; P.render()">${l}</button>`).join('')}</div>`;
-    const head = `<header class="page__head"><div><h1>Entrega de carga horaria ${esc(DB.cfg().anio)}</h1><p class="lede">Reemplaza la última hoja de DOTACIÓN: se arma sola desde la asignación (sin fórmulas que se rompan) y se imprime con firmas para la toma de conocimiento.</p></div>
-      <div class="row-actions"><button class="btn" onclick="P.imprimirTodos('entrega')">${ico('printer')}Imprimir todas</button><button class="btn btn--primary" onclick="P.exportarEntrega()">${ico('file-spreadsheet')}Exportar planilla</button></div></header>`;
+    const head = `<header class="page__head"><div><h1>Entrega de carga horaria ${esc(DB.cfg().anio)}</h1><p class="lede">Reemplaza la última hoja de DOTACIÓN: se arma sola desde la base de dotación y se imprime o exporta en Excel con <strong>un profesor por hoja</strong> listo para firma.</p></div>
+      <div class="row-actions"><button class="btn" onclick="P.imprimirTodos('entrega')">${ico('printer')}Imprimir todas</button><button class="btn" onclick="P.exportarEntrega()">${ico('table-2')}Excel consolidado</button><button class="btn btn--primary" onclick="P.exportarEntregaPorDocente()">${ico('file-spreadsheet')}Excel (1 hoja por docente)</button></div></header>`;
     if (!S.docentes.length) return head + `<section class="panel">${empty('file-signature', 'Importe la DOTACIÓN o agregue docentes primero.')}</section>`;
     if (t === 'tabla') {
       const filas = Q.docentes().map(d => ({ d, c: this.cargaDocente(d.id) }));
@@ -167,18 +215,26 @@ Object.assign(P, {
     relleno: argb => ({ type: 'pattern', pattern: 'solid', fgColor: { argb } }),
     centro: { vertical: 'middle', horizontal: 'center', wrapText: true }
   },
+  _nombreHojaUnico(base, usados) {
+    const limpio = String(base || 'Hoja').replace(/[\\/?*[\]:]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 28) || 'Hoja';
+    let nom = limpio, n = 2;
+    while (usados.has(nom.toLowerCase())) { nom = `${limpio.slice(0, 25)} ${n++}`; }
+    usados.add(nom.toLowerCase());
+    return nom;
+  },
   async _conExcel(txt, fn) {
     const pr = this.progreso(txt);
     try { const X = await this.excel(); await fn(X); } catch (e) { console.error(e); toast(e.message, 'error'); } finally { pr(null); }
   },
 
-  /** Texto de una celda del horario de curso: franja ("Electivo 1") o asignatura + código del docente. */
-  textoCeldaCurso(s, cid) {
+  /** Texto de una celda del horario de curso: franja ("Electivo 1") o asignatura (+ código docente en modo UTP). */
+  textoCeldaCurso(s, cid, conDocente = true) {
     const u = s.u ? this.unidad(s.u) : null;
     if (!u) return s.etiqueta || '';
     if (u.franja) return u.franja;
     const mios = u.miembros.filter(m => this.cursosDe(m).includes(String(cid)));
     const asig = [...new Set(mios.map(m => m.nombre || Q.asig(m.asignatura)?.corto || ''))].join(' / ');
+    if (!conDocente) return asig;
     const docs = [...new Set(mios.map(m => Q.codDoc(m.docente)).filter(Boolean))].join(' / ');
     return docs ? `${asig}\n${docs}` : asig;
   },
@@ -189,90 +245,373 @@ Object.assign(P, {
     return m ? `${m[1]}º ${m[2] === 'B' ? 'BÁSICO' : 'MEDIO'} ${m[3]}` : c.nombre.toUpperCase();
   },
 
-  /** Horarios por curso con el formato del colegio (un bloque por curso, una hoja por ciclo). Se puede volver a importar. */
-  exportarHorariosCursos() {
-    return this._conExcel('Preparando planilla de horarios por curso…', async X => {
+  /**
+   * Horarios por curso:
+   * - modo 'utp': un bloque por curso en vertical con código docente (100% reimportable).
+   * - modo 'oficial': formato "Horarios 2026 FINAL.xlsx" (hojas "1° a 4° Básicos", "5° a 8° Básicos", "1° a 4° Medios",
+   *   cursos de a 2 lado a lado, recreos y almuerzos explícitos, sin códigos internos).
+   */
+  exportarHorariosCursos(modo = 'utp') {
+    return this._conExcel(`Preparando horarios por curso (${modo === 'oficial' ? 'formato colegio' : 'UTP'})…`, async X => {
       const cfg = DB.cfg(); const wb = new X.Workbook(); wb.creator = 'Planificación ' + cfg.anio;
       const { borde, relleno, centro } = this._xl;
-      const ciclos = [...new Set(Q.cursos().map(c => c.ciclo))];
-      ciclos.forEach(ciclo => {
-        const ws = wb.addWorksheet(ciclo.slice(0, 31), { pageSetup: { orientation: 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 0, paperSize: 1 } });
-        ws.columns = [{ width: 5 }, { width: 8 }, { width: 8 }, ...DIAS.map(() => ({ width: 20 }))];
-        let r = 1;
-        Q.cursos().filter(c => c.ciclo === ciclo).forEach(c => {
-          const per = this.periodosCurso(c.id);
-          ws.mergeCells(r, 1, r, 8); const t = ws.getCell(r, 1); t.value = `${cfg.colegio.toUpperCase()} - HORARIO DE CLASES ${cfg.anio}`; t.font = { bold: true, size: 12 }; t.alignment = centro; r++;
-          ws.mergeCells(r, 1, r, 3); ws.getCell(r, 1).value = 'P.Jefe: ' + (c.jefe ? Q.nombreDoc(c.jefe) : '');
-          ws.mergeCells(r, 4, r, 6); ws.getCell(r, 4).value = this.nombreCursoExport(c); ws.getCell(r, 4).font = { bold: true, size: 12 }; ws.getCell(r, 4).alignment = centro;
-          ws.mergeCells(r, 7, r, 8); ws.getCell(r, 7).value = Q.espacio(c.sala)?.nombre?.toUpperCase() || ''; ws.getCell(r, 7).alignment = { horizontal: 'right' };
+      const pintarCurso = (ws, c, r0, c0, conDoc) => {
+        const per = this.periodosCurso(c.id);
+        const sp = Q.espacio(c.sala);
+        const salaTxt = sp ? (S.sedes.length > 1 ? `${sp.nombre} (${Q.nombreSede(sp.sede)})` : sp.nombre).toUpperCase() : '';
+        let r = r0;
+        ws.mergeCells(r, c0, r, c0 + 7);
+        const t = ws.getCell(r, c0); t.value = `${cfg.colegio.toUpperCase()} - HORARIO DE CLASES ${cfg.anio}`; t.font = { bold: true, size: 11 }; t.alignment = centro; t.fill = relleno('FFE8EEF2'); r++;
+        ws.mergeCells(r, c0, r, c0 + 2); ws.getCell(r, c0).value = 'P.Jefe: ' + (c.jefe ? Q.nombreDoc(c.jefe) : ''); ws.getCell(r, c0).font = { size: 9.5 };
+        ws.mergeCells(r, c0 + 3, r, c0 + 5); ws.getCell(r, c0 + 3).value = this.nombreCursoExport(c); ws.getCell(r, c0 + 3).font = { bold: true, size: 11 }; ws.getCell(r, c0 + 3).alignment = centro;
+        ws.mergeCells(r, c0 + 6, r, c0 + 7); ws.getCell(r, c0 + 6).value = salaTxt; ws.getCell(r, c0 + 6).alignment = { horizontal: 'right', vertical: 'middle' }; ws.getCell(r, c0 + 6).font = { bold: true, size: 9.5 };
+        r++;
+        ['H', 'Inicio', 'Término', 'Lu', 'Ma', 'Mi', 'Ju', 'Vi'].forEach((v, k) => {
+          const cell = ws.getCell(r, c0 + k); cell.value = v; cell.font = { bold: true, size: 9.5 }; cell.fill = relleno('FFD9E2EC'); cell.border = borde; cell.alignment = centro;
+        }); r++;
+        const grilla = per.map(() => DIAS.map(() => null));
+        S.sesiones.forEach(s => { if (!this.cursosSesion(s).map(String).includes(String(c.id))) return; for (let k = 0; k < (s.len || 1); k++) if (grilla[s.p + k]) grilla[s.p + k][s.dia] = { s, primero: k === 0, len: s.len || 1 }; });
+        const filaPorPeriodo = [];
+        per.forEach((p, i) => {
+          if (modo === 'oficial' && i > 0 && per[i - 1].fin < p.ini) {
+            const pausa = p.ini - per[i - 1].fin;
+            const etq = pausa >= 25 ? 'ALMUERZO / COLACIÓN' : 'RECREO';
+            ws.getRow(r).height = 16;
+            ws.getCell(r, c0 + 1).value = per[i - 1].fin / 1440; ws.getCell(r, c0 + 2).value = p.ini / 1440;
+            [c0 + 1, c0 + 2].forEach(k => { ws.getCell(r, k).numFmt = 'h:mm'; });
+            ws.mergeCells(r, c0 + 3, r, c0 + 7); ws.getCell(r, c0 + 3).value = etq;
+            for (let k = 0; k < 8; k++) { const cell = ws.getCell(r, c0 + k); cell.fill = relleno('FFF2F4F7'); cell.font = { italic: true, size: 8.5, color: { argb: 'FF555555' } }; cell.border = borde; cell.alignment = centro; }
+            r++;
+          }
+          filaPorPeriodo[i] = r;
+          ws.getRow(r).height = conDoc ? 30 : 24;
+          ws.getCell(r, c0).value = i + 1; ws.getCell(r, c0 + 1).value = p.ini / 1440; ws.getCell(r, c0 + 2).value = p.fin / 1440;
+          [c0 + 1, c0 + 2].forEach(k => { ws.getCell(r, k).numFmt = 'h:mm'; });
+          for (let d = 0; d < 5; d++) {
+            const g = grilla[i][d]; const cell = ws.getCell(r, c0 + 3 + d);
+            if (g) cell.value = this.textoCeldaCurso(g.s, c.id, conDoc);
+            else if ((c.mascara || []).includes(`${d}-${i}`)) cell.fill = relleno('FFEDEDED');
+          }
+          for (let k = 0; k < 8; k++) { const cell = ws.getCell(r, c0 + k); cell.border = borde; cell.alignment = centro; if (!cell.font) cell.font = { size: 9 }; }
           r++;
-          const hdr = ws.getRow(r); ['H', 'Inicio', 'Término', 'Lu', 'Ma', 'Mi', 'Ju', 'Vi'].forEach((v, k) => { const cell = hdr.getCell(k + 1); cell.value = v; cell.font = { bold: true }; cell.fill = relleno('FFE8EEF2'); cell.border = borde; cell.alignment = centro; }); r++;
-          const grilla = per.map(() => DIAS.map(() => null));
-          S.sesiones.forEach(s => { if (!this.cursosSesion(s).map(String).includes(String(c.id))) return; for (let k = 0; k < (s.len || 1); k++) if (grilla[s.p + k]) grilla[s.p + k][s.dia] = { s, primero: k === 0, len: s.len || 1 }; });
-          const r0 = r;
-          per.forEach((p, i) => {
-            const row = ws.getRow(r); row.height = 30;
-            row.getCell(1).value = i + 1; row.getCell(2).value = p.ini / 1440; row.getCell(3).value = p.fin / 1440;
-            [2, 3].forEach(k => { row.getCell(k).numFmt = 'h:mm'; });
-            for (let d = 0; d < 5; d++) { const g = grilla[i][d]; const cell = row.getCell(4 + d); if (g) cell.value = this.textoCeldaCurso(g.s, c.id); else if ((c.mascara || []).includes(`${d}-${i}`)) cell.fill = relleno('FFEDEDED'); }
-            for (let k = 1; k <= 8; k++) { row.getCell(k).border = borde; row.getCell(k).alignment = centro; }
+        });
+        // combinar bloques dobles (si no hay recreo entre medio)
+        per.forEach((_, i) => {
+          for (let d = 0; d < 5; d++) {
+            const g = grilla[i][d];
+            if (g && g.primero && g.len > 1 && i + g.len <= per.length) {
+              const rA = filaPorPeriodo[i], rB = filaPorPeriodo[i + g.len - 1];
+              if (rB - rA === g.len - 1) { try { ws.mergeCells(rA, c0 + 3 + d, rB, c0 + 3 + d); } catch (e) { /* solapado */ } }
+            }
+          }
+        });
+        return r + 1;
+      };
+
+      if (modo === 'oficial') {
+        const grupos = [
+          ['1° a 4° Básicos', c => c.ciclo === 'Parvularia' || c.ciclo === 'Primer ciclo'],
+          ['5° a 8° Básicos', c => c.ciclo === 'Segundo ciclo'],
+          ['1° a 4° Medios', c => c.ciclo === 'Media']
+        ];
+        grupos.forEach(([hojaNom, pred]) => {
+          const lista = Q.cursos().filter(pred); if (!lista.length) return;
+          const ws = wb.addWorksheet(hojaNom, { pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, paperSize: 1 } });
+          const wBloq = [{ width: 4 }, { width: 7 }, { width: 7 }, { width: 15 }, { width: 15 }, { width: 15 }, { width: 15 }, { width: 15 }];
+          ws.columns = [...wBloq, { width: 3 }, ...wBloq];
+          let r = 1;
+          for (let i = 0; i < lista.length; i += 2) {
+            const r1 = pintarCurso(ws, lista[i], r, 1, false);
+            const r2 = lista[i + 1] ? pintarCurso(ws, lista[i + 1], r, 10, false) : r1;
+            r = Math.max(r1, r2) + 1;
+          }
+        });
+        await this.descargar(wb, `Horarios ${cfg.anio} (Oficial).xlsx`);
+      } else {
+        const ciclos = [...new Set(Q.cursos().map(c => c.ciclo))];
+        ciclos.forEach(ciclo => {
+          const ws = wb.addWorksheet(ciclo.slice(0, 31), { pageSetup: { orientation: 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 0, paperSize: 1 } });
+          ws.columns = [{ width: 5 }, { width: 8 }, { width: 8 }, ...DIAS.map(() => ({ width: 20 }))];
+          let r = 1;
+          Q.cursos().filter(c => c.ciclo === ciclo).forEach(c => { r = pintarCurso(ws, c, r, 1, true) + 1; });
+        });
+        await this.descargar(wb, `Horarios por curso ${cfg.anio} (UTP).xlsx`);
+      }
+    });
+  },
+
+  /**
+   * LIBRO 2 (1 profesor por hoja): Horario Docente en formato "VEGA SANCHEZ KIMENA YANET.xlsx".
+   * Incluye ficha, tabla de contrato, cálculo 65/35, doble grilla Jornada Mañana y Jornada Tarde
+   * (clases + bloques no lectivos + reuniones + recreos), y cuadro de Entrada, Salida, Colación y Horas Trabajadas.
+   */
+  exportarHorariosDocentes() {
+    return this._conExcel('Preparando horarios de docentes (1 hoja por docente)…', async X => {
+      const cfg = DB.cfg(); const wb = new X.Workbook(); wb.creator = 'Planificación ' + cfg.anio;
+      const { borde, relleno, centro } = this._xl;
+      const usados = new Set();
+      const jM = S.jornadas.find(j => j.id === 'manana') || S.jornadas.find(j => j.id === 'jec') || S.jornadas[0];
+      const jT = S.jornadas.find(j => j.id === 'tarde');
+      const perM = (jM?.periodos || []).map(([a, b], i) => ({ n: i + 1, a, b, ini: toMin(a), fin: toMin(b) }));
+      const perT = (jT?.periodos || []).map(([a, b], i) => ({ n: i + 1, a, b, ini: toMin(a), fin: toMin(b) }));
+
+      Q.docentes().filter(d => !d.vacante).forEach(d => {
+        const nombre = this._nombreHojaUnico(d.codigo || d.nombre || 'Docente', usados);
+        const ws = wb.addWorksheet(nombre, { pageSetup: { orientation: 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 1, paperSize: 1 } });
+        ws.columns = [{ width: 5 }, { width: 9 }, { width: 9 }, ...DIAS.map(() => ({ width: 20 }))];
+        const c = this.cargaDocente(d.id), nl = this.noLectivas(d.id), jor = this.resumenJornadaDocente(d.id);
+        const items = this.horarioDocente(d.id).filter(x => x.tipo !== 'bloqueo');
+
+        // Título
+        ws.mergeCells(1, 1, 1, 8);
+        const tit = ws.getCell(1, 1);
+        tit.value = `HORARIOS DE DOCENTES AÑO ESCOLAR ${cfg.anio}`;
+        tit.font = { bold: true, size: 13 }; tit.alignment = centro; tit.fill = relleno('FFE8EEF2');
+
+        // Ficha docente
+        const kv = (r, l1, v1, l2, v2) => {
+          ws.mergeCells(r, 1, r, 2); ws.getCell(r, 1).value = l1; ws.getCell(r, 1).font = { bold: true };
+          if (l2 !== undefined) {
+            ws.mergeCells(r, 3, r, 5); ws.getCell(r, 3).value = v1;
+            ws.getCell(r, 6).value = l2; ws.getCell(r, 6).font = { bold: true };
+            ws.mergeCells(r, 7, r, 8); ws.getCell(r, 7).value = v2;
+          } else {
+            ws.mergeCells(r, 3, r, 8); ws.getCell(r, 3).value = v1;
+          }
+          for (let k = 1; k <= 8; k++) ws.getCell(r, k).border = borde;
+        };
+        kv(3, 'Colegio', `${cfg.colegio || ''} · ${cfg.comuna || ''}`);
+        kv(4, 'Nombre', d.nombre || d.codigo); ws.getCell(4, 3).font = { bold: true };
+        kv(5, 'RUT', d.rut || '', 'Código', d.codigo || '');
+        kv(6, 'Departamento', d.depto || '', 'Jefatura', Q.jefatura(d.id) || '—');
+
+        // Contrato SR / SEP / PIE / TOTAL
+        const filaHdr = (r, arr, cols) => {
+          arr.forEach((v, i) => {
+            const [c1, c2] = cols[i]; if (c2 > c1) ws.mergeCells(r, c1, r, c2);
+            const cell = ws.getCell(r, c1); cell.value = v; cell.font = { bold: true, size: 9.5 }; cell.fill = relleno('FFD9E2EC'); cell.alignment = centro;
+          });
+          for (let k = 1; k <= 8; k++) ws.getCell(r, k).border = borde;
+        };
+        const filaVal = (r, arr, cols) => {
+          arr.forEach((v, i) => {
+            const [c1, c2] = cols[i]; if (c2 > c1) ws.mergeCells(r, c1, r, c2);
+            const cell = ws.getCell(r, c1); cell.value = v; cell.alignment = centro;
+          });
+          for (let k = 1; k <= 8; k++) ws.getCell(r, k).border = borde;
+        };
+        const cols5 = [[1, 3], [4, 4], [5, 5], [6, 6], [7, 8]];
+        filaHdr(8, ['Tipo Horas', 'S.R.', 'SEP', 'PIE', 'TOTAL'], cols5);
+        filaVal(9, ['Horas Contrato', Q.contratoTipo(d, 'SR'), Q.contratoTipo(d, 'SEP'), Q.contratoTipo(d, 'PIE'), c.contrato], cols5);
+        ws.getCell(9, 1).font = { bold: true }; ws.getCell(9, 7).font = { bold: true };
+
+        // Distribución 65/35
+        const cols5b = [[1, 2], [3, 4], [5, 5], [6, 6], [7, 8]];
+        filaHdr(11, ['Horas Clases Ped.', 'Horas Clases', 'Recreo', 'Colaboración', 'Preparación'], cols5b);
+        filaVal(12, [c.aula, fmtHM(nl.clasesMin), fmtHM(nl.recreoMin), fmtHM(nl.colabMin), fmtHM(nl.prepMin)], cols5b);
+
+        // Helper para pintar grilla de una jornada (Mañana o Tarde)
+        let r = 14;
+        const pintarJornada = (titulo, periodos, minIni, minFin) => {
+          const usadosAqui = items.filter(x => x.ini < minFin && x.fin > minIni);
+          ws.mergeCells(r, 1, r, 8);
+          const th = ws.getCell(r, 1); th.value = titulo; th.font = { bold: true, size: 10 }; th.alignment = centro; th.fill = relleno('FFE8EEF2'); th.border = borde; r++;
+          ['H', 'DESDE', 'HASTA', ...DIAS.map(x => x.toUpperCase())].forEach((v, k) => {
+            const cell = ws.getCell(r, k + 1); cell.value = v; cell.font = { bold: true, size: 9 }; cell.fill = relleno('FFD9E2EC'); cell.border = borde; cell.alignment = centro;
+          }); r++;
+          const filasOrden = [];
+          periodos.forEach((p, idx) => {
+            if (idx > 0 && periodos[idx - 1].fin < p.ini) {
+              const pIni = periodos[idx - 1].fin, pFin = p.ini;
+              const enPausa = usadosAqui.filter(x => x.ini < pFin && pIni < x.fin);
+              filasOrden.push({ etq: '', ini: pIni, fin: pFin, pausaSolo: !enPausa.length, nombrePausa: (pFin - pIni) >= 25 ? 'COLACIÓN' : 'RECREO' });
+            }
+            filasOrden.push({ etq: `${p.n}°`, ini: p.ini, fin: p.fin, pausaSolo: false });
+          });
+          const rowRefs = [];
+          filasOrden.forEach(fl => {
+            if (fl.pausaSolo) {
+              ws.getRow(r).height = 15;
+              ws.getCell(r, 2).value = fl.ini / 1440; ws.getCell(r, 3).value = fl.fin / 1440;
+              [2, 3].forEach(k => { ws.getCell(r, k).numFmt = 'h:mm'; });
+              ws.mergeCells(r, 4, r, 8); ws.getCell(r, 4).value = fl.nombrePausa;
+              for (let k = 1; k <= 8; k++) { const cell = ws.getCell(r, k); cell.fill = relleno('FFF2F4F7'); cell.font = { italic: true, size: 8, color: { argb: 'FF666666' } }; cell.border = borde; cell.alignment = centro; }
+              rowRefs.push({ r, fl, pausaSolo: true });
+              r++; return;
+            }
+            ws.getRow(r).height = 26;
+            ws.getCell(r, 1).value = fl.etq;
+            ws.getCell(r, 2).value = fl.ini / 1440; ws.getCell(r, 3).value = fl.fin / 1440;
+            [2, 3].forEach(k => { ws.getCell(r, k).numFmt = 'h:mm'; });
+            for (let dd = 0; dd < 5; dd++) {
+              const aqui = usadosAqui.filter(x => x.dia === dd && x.ini < fl.fin && fl.ini < x.fin);
+              const cell = ws.getCell(r, 4 + dd);
+              if (aqui.length) {
+                cell.value = aqui.map(x => x.texto + (x.sala ? `\n${x.sala}` : '')).join('\n—\n');
+                if (aqui.some(x => /colacion/i.test(String(x.tipo || '')))) cell.fill = relleno('FFEAECEF');
+                else if (aqui.some(x => x.tipo !== 'clase')) cell.fill = relleno('FFFFF4D6');
+              }
+            }
+            for (let k = 1; k <= 8; k++) { const cell = ws.getCell(r, k); cell.border = borde; cell.alignment = centro; cell.font = { size: 8.5 }; }
+            rowRefs.push({ r, fl, pausaSolo: false });
             r++;
           });
-          // combinar bloques dobles
-          per.forEach((_, i) => { for (let d = 0; d < 5; d++) { const g = grilla[i][d]; if (g && g.primero && g.len > 1 && i + g.len <= per.length) { try { ws.mergeCells(r0 + i, 4 + d, r0 + i + g.len - 1, 4 + d); } catch (e) { /* solapado */ } } } });
-          r += 2;
-        });
-      });
-      await this.descargar(wb, `Horarios por curso ${cfg.anio}.xlsx`);
-    });
-  },
+          // Combinar celdas iguales contiguas en la misma columna
+          for (let dd = 0; dd < 5; dd++) {
+            let i = 0;
+            while (i < rowRefs.length) {
+              if (rowRefs[i].pausaSolo) { i++; continue; }
+              const v = ws.getCell(rowRefs[i].r, 4 + dd).value;
+              let j = i;
+              if (v) {
+                while (j + 1 < rowRefs.length && !rowRefs[j + 1].pausaSolo && rowRefs[j + 1].r === rowRefs[j].r + 1 && ws.getCell(rowRefs[j + 1].r, 4 + dd).value === v) j++;
+              }
+              if (j > i) { try { ws.mergeCells(rowRefs[i].r, 4 + dd, rowRefs[j].r, 4 + dd); } catch (e) { /* ok */ } }
+              i = j + 1;
+            }
+          }
+          r++;
+        };
 
-  /** Horario de cada docente (una hoja por docente) con el formato "Horarios de docentes". */
-  exportarHorariosDocentes() {
-    return this._conExcel('Preparando horarios de docentes…', async X => {
-      const cfg = DB.cfg(); const wb = new X.Workbook(); const { borde, relleno, centro } = this._xl;
-      const usados = new Set();
-      Q.docentes().filter(d => !d.vacante).forEach(d => {
-        let nombre = (d.codigo || d.nombre || 'Docente').replace(/[\\/?*[\]:]/g, ' ').slice(0, 28); while (usados.has(nombre)) nombre += '_'; usados.add(nombre);
-        const ws = wb.addWorksheet(nombre, { pageSetup: { orientation: 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 1 } });
-        ws.columns = [{ width: 13 }, ...DIAS.map(() => ({ width: 22 }))];
-        const c = this.cargaDocente(d.id), nl = this.noLectivas(d.id);
-        const put = (r, vals, bold) => { const row = ws.getRow(r); vals.forEach((v, k) => { row.getCell(k + 1).value = v; if (bold) row.getCell(k + 1).font = { bold: true }; }); return row; };
-        ws.mergeCells(1, 1, 1, 6); ws.getCell(1, 1).value = `${cfg.colegio.toUpperCase()} · HORARIO DOCENTE ${cfg.anio}`; ws.getCell(1, 1).font = { bold: true, size: 13 }; ws.getCell(1, 1).alignment = centro;
-        put(3, ['Nombre', d.nombre || d.codigo]); put(4, ['RUT', d.rut || '']); put(5, ['Departamento', d.depto || '']); put(6, ['Jefatura', Q.jefatura(d.id) || '']);
-        [3, 4, 5, 6].forEach(r => { ws.getCell(r, 1).font = { bold: true }; ws.mergeCells(r, 2, r, 6); });
-        put(8, ['Tipo horas', 'S.R.', 'SEP', 'PIE', 'TOTAL'], true); put(9, ['Contrato', Q.contratoTipo(d, 'SR'), Q.contratoTipo(d, 'SEP'), Q.contratoTipo(d, 'PIE'), c.contrato]);
-        put(11, ['Horas clase ped.', c.aula, 'Clases', fmtHM(nl.clasesMin), 'Recreo', fmtHM(nl.recreoMin)]); put(12, ['Preparación', fmtHM(nl.prepMin), 'Colaboración', fmtHM(nl.colabMin), 'Base', nl.base]);
-        [8, 9, 11, 12].forEach(r => { for (let k = 1; k <= 6; k++) ws.getCell(r, k).border = borde; });
-        // grilla por horario real
-        const items = this.horarioDocente(d.id);
-        const cortes = [...new Set(items.flatMap(i => [i.ini, i.fin]))].sort((a, b) => a - b);
-        let r = 14; put(r, ['Hora', ...DIAS], true).eachCell(cell => { cell.fill = relleno('FFE8EEF2'); cell.border = borde; cell.alignment = centro; }); r++;
-        const r0 = r; const filas = [];
-        for (let i = 0; i + 1 < cortes.length; i++) if (items.some(x => x.ini < cortes[i + 1] && cortes[i] < x.fin)) filas.push([cortes[i], cortes[i + 1]]);
-        filas.forEach(([a, b], fi) => {
-          const row = ws.getRow(r0 + fi); row.height = 28; row.getCell(1).value = `${fmtMin(a)} - ${fmtMin(b)}`;
-          for (let dd = 0; dd < 5; dd++) { const aqui = items.filter(x => x.dia === dd && x.ini < b && a < x.fin); const cell = row.getCell(2 + dd); if (aqui.length) { cell.value = aqui.map(x => x.texto + (x.sala ? `\n${x.sala}` : '')).join('\n—\n'); if (aqui.some(x => x.tipo !== 'clase')) cell.fill = relleno('FFFFF4D6'); } }
-          for (let k = 1; k <= 6; k++) { row.getCell(k).border = borde; row.getCell(k).alignment = centro; }
-        });
-        // combinar celdas iguales hacia abajo
-        for (let dd = 0; dd < 5; dd++) { let i = 0; while (i < filas.length) { const v = ws.getCell(r0 + i, 2 + dd).value; let j = i; if (v) { const ids = items.filter(x => x.dia === dd && x.ini < filas[i][1] && filas[i][0] < x.fin); while (j + 1 < filas.length && ws.getCell(r0 + j + 1, 2 + dd).value === v && items.filter(x => x.dia === dd && x.ini < filas[j + 1][1] && filas[j + 1][0] < x.fin).every(x => ids.includes(x))) j++; } if (j > i) ws.mergeCells(r0 + i, 2 + dd, r0 + j, 2 + dd); i = j + 1; } }
-        r = r0 + filas.length + 1;
-        const ent = DIAS.map((_, k) => { const xs = items.filter(i => i.dia === k && i.tipo !== 'bloqueo'); return xs.length ? [Math.min(...xs.map(i => i.ini)), Math.max(...xs.map(i => i.fin))] : null; });
-        put(r, ['Entrada', ...ent.map(x => x ? fmtMin(x[0]) : '')]); put(r + 1, ['Salida', ...ent.map(x => x ? fmtMin(x[1]) : '')]); put(r + 2, ['Permanencia', ...ent.map(x => x ? fmtHM(x[1] - x[0]) : '')]);
-        for (let k = 0; k < 3; k++) { ws.getCell(r + k, 1).font = { bold: true }; for (let q = 1; q <= 6; q++) { ws.getCell(r + k, q).border = borde; ws.getCell(r + k, q).alignment = centro; } }
+        if (perM.length) pintarJornada('JORNADA MAÑANA', perM, 0, 14 * 60);
+        if (perT.length) pintarJornada('JORNADA TARDE', perT, 14 * 60, 24 * 60);
+
+        // Cuadro de Entrada, Salida, Colación y Horas Trabajadas (formato VEGA SANCHEZ)
+        const filaPie = (eti, vals, bold = false) => {
+          ws.mergeCells(r, 1, r, 3); ws.getCell(r, 1).value = eti; ws.getCell(r, 1).font = { bold: true, size: 9 };
+          vals.forEach((v, k) => { const cell = ws.getCell(r, 4 + k); cell.value = v; if (bold) cell.font = { bold: true, size: 9 }; });
+          for (let k = 1; k <= 8; k++) { ws.getCell(r, k).border = borde; ws.getCell(r, k).alignment = centro; }
+          r++;
+        };
+        filaPie('Entrada', jor.dias.map(x => x ? fmtMin(x.entrada) : ''));
+        filaPie('Salida', jor.dias.map(x => x ? fmtMin(x.salida) : ''));
+        filaPie('Colación', jor.dias.map(x => x && x.colIni != null ? `${fmtMin(x.colIni)}–${fmtMin(x.colFin)}` : ''));
+        filaPie('Horas Colación', jor.dias.map(x => x ? fmtHM(x.colacionMin) : ''));
+        filaPie('Horas Trabajadas', jor.dias.map(x => x ? fmtHM(x.trabajadas) : ''), true);
+        ws.mergeCells(r, 1, r, 3); ws.getCell(r, 1).value = 'Total Semanal / Contrato'; ws.getCell(r, 1).font = { bold: true, size: 9.5 };
+        ws.mergeCells(r, 4, r, 8); ws.getCell(r, 4).value = `${fmtHM(jor.totalTrabajadas)} trabajadas  /  ${fmtN(c.contrato)} h contrato (${fmtHM(c.contrato * 60)})`; ws.getCell(r, 4).font = { bold: true, size: 9.5 };
+        for (let k = 1; k <= 8; k++) { ws.getCell(r, k).border = borde; ws.getCell(r, k).alignment = centro; ws.getCell(r, k).fill = relleno('FFE8EEF2'); }
+        r += 3;
+        ws.mergeCells(r, 1, r, 4); ws.getCell(r, 1).value = '_______________________________\n' + (d.nombre || 'Docente'); ws.getCell(r, 1).alignment = centro;
+        ws.mergeCells(r, 5, r, 8); ws.getCell(r, 5).value = '_______________________________\n' + (cfg.firmaUtp || 'Jefe/a de UTP'); ws.getCell(r, 5).alignment = centro;
+        ws.getRow(r).height = 30;
       });
       if (!wb.worksheets.length) throw new Error('No hay docentes para exportar.');
-      await this.descargar(wb, `Horarios docentes ${cfg.anio}.xlsx`);
+      await this.descargar(wb, `Horarios Docentes ${cfg.anio} (1 hoja por docente).xlsx`);
     });
   },
 
-  /** Planilla consolidada de entrega de carga + detalle por asignación + diagnóstico. Sin fórmulas frágiles. */
+  /**
+   * LIBRO 1 (1 profesor por hoja): Entrega de Carga Horaria individual.
+   * Pestaña inicial "Resumen" + 1 pestaña por docente lista para imprimir y firmar.
+   */
+  exportarEntregaPorDocente() {
+    return this._conExcel('Preparando entrega de carga (1 hoja por docente)…', async X => {
+      const cfg = DB.cfg(); const wb = new X.Workbook(); wb.creator = 'Planificación ' + cfg.anio;
+      const { borde, relleno, centro } = this._xl;
+      const docs = Q.docentes().filter(d => !d.vacante);
+      if (!docs.length) throw new Error('No hay docentes activos para exportar.');
+
+      // 1. Pestaña Resumen
+      const wr = wb.addWorksheet('Resumen', { views: [{ state: 'frozen', ySplit: 1 }] });
+      const colsR = [['Código', 'cod', 14], ['Nombre', 'nom', 32], ['Departamento', 'dep', 16], ['Jefatura', 'jef', 14], ['Contrato', 'con', 9], ['Máx. aula', 'max', 9], ['Aula', 'aula', 9], ['Crono', 'cro', 8], ['Dif.', 'dif', 8], ['Otras funciones', 'otr', 30]];
+      wr.columns = colsR.map(([header, key, width]) => ({ header, key, width }));
+      const hr = wr.getRow(1); hr.font = { bold: true }; hr.eachCell(cell => { cell.fill = relleno('FFE8EEF2'); cell.border = borde; });
+      docs.forEach(d => {
+        const c = this.cargaDocente(d.id);
+        const row = wr.addRow({ cod: d.codigo || '', nom: d.nombre || '', dep: d.depto || '', jef: Q.jefatura(d.id), con: c.contrato, max: c.max, aula: c.aula, cro: r1(c.crono), dif: c.dif, otr: d.otras || '' });
+        if (c.dif < 0) row.getCell('dif').fill = relleno('FFFADBD8');
+      });
+
+      // 2. Una pestaña por docente
+      const usados = new Set(['resumen']);
+      docs.forEach(d => {
+        const nomHoja = this._nombreHojaUnico(d.codigo || d.nombre || 'Docente', usados);
+        const ws = wb.addWorksheet(nomHoja, { pageSetup: { orientation: 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 1, paperSize: 1 } });
+        ws.columns = [{ width: 22 }, { width: 28 }, { width: 24 }, { width: 12 }, { width: 11 }];
+        const c = this.cargaDocente(d.id); const h = d.horas || {}; const f = k => num(h[k]);
+        const noLect = Math.max(0, c.contrato - c.crono);
+
+        ws.mergeCells(1, 1, 1, 5); ws.getCell(1, 1).value = `${(cfg.colegio || '').toUpperCase()} · RBD ${cfg.rbd || ''} · ${cfg.comuna || ''}`; ws.getCell(1, 1).font = { bold: true, size: 11 }; ws.getCell(1, 1).alignment = centro;
+        ws.mergeCells(2, 1, 2, 5); ws.getCell(2, 1).value = `ENTREGA DE CARGA HORARIA ${cfg.anio}`; ws.getCell(2, 1).font = { bold: true, size: 13 }; ws.getCell(2, 1).alignment = centro; ws.getCell(2, 1).fill = relleno('FFE8EEF2');
+
+        const kv = (r, l1, v1, l2, v2) => {
+          ws.getCell(r, 1).value = l1; ws.getCell(r, 1).font = { bold: true };
+          if (l2 !== undefined) {
+            ws.getCell(r, 2).value = v1; ws.getCell(r, 3).value = l2; ws.getCell(r, 3).font = { bold: true };
+            ws.mergeCells(r, 4, r, 5); ws.getCell(r, 4).value = v2;
+          } else { ws.mergeCells(r, 2, r, 5); ws.getCell(r, 2).value = v1; }
+          for (let k = 1; k <= 5; k++) ws.getCell(r, k).border = borde;
+        };
+        kv(4, 'Nombre', d.nombre || d.codigo); ws.getCell(4, 2).font = { bold: true };
+        kv(5, 'RUT', d.rut || '', 'Correo', d.correo || '');
+        kv(6, 'Departamento', d.depto || '', 'Ciclo', d.ciclo || '');
+        kv(7, `Jefatura ${cfg.anio}`, Q.jefatura(d.id) || 'No tiene', 'Código', d.codigo || '');
+
+        ws.mergeCells(9, 1, 9, 5); ws.getCell(9, 1).value = String(cfg.textoEntrega || '').replace(/\{anio\}/g, cfg.anio); ws.getCell(9, 1).alignment = { wrapText: true, vertical: 'top' }; ws.getRow(9).height = 38;
+
+        // Tabla de contrato
+        let r = 11;
+        const putRow = (vals, hdr = false) => {
+          vals.forEach((v, k) => {
+            const cell = ws.getCell(r, k + 1); cell.value = v; cell.border = borde;
+            cell.alignment = k === 0 && !hdr ? { vertical: 'middle', horizontal: 'left' } : centro;
+            if (hdr) { cell.font = { bold: true }; cell.fill = relleno('FFD9E2EC'); }
+          }); r++;
+        };
+        putRow(['Horas de contrato', 'Titular', 'Contrata', 'Total', `Contrato ${cfg.anio - 1}`], true);
+        putRow(['S.R. (Subvención Regular)', f('srTit') || '', f('srCta') || '', f('srTit') + f('srCta') || '', '']);
+        putRow(['SEP', f('sepTit') || '', f('sepCta') || '', f('sepTit') + f('sepCta') || '', '']);
+        putRow(['PIE', f('pieTit') || '', f('pieCta') || '', f('pieTit') + f('pieCta') || '', '']);
+        putRow(['TOTAL CONTRATO', f('srTit') + f('sepTit') + f('pieTit'), f('srCta') + f('sepCta') + f('pieCta'), c.contrato, d.contratoAnterior ?? '']);
+        ws.getRow(r - 1).font = { bold: true };
+
+        // Tabla de horas lectivas
+        r++;
+        ws.mergeCells(r, 1, r, 5); ws.getCell(r, 1).value = 'HORAS LECTIVAS (DE AULA)'; ws.getCell(r, 1).font = { bold: true }; r++;
+        putRow(['Curso(s)', 'Asignatura', 'Detalle / Franja', 'Financiamiento', 'Horas'], true);
+        const filas = [...c.lista].sort((a, b) => (Q.curso(this.cursosDe(a)[0])?.orden ?? 99) - (Q.curso(this.cursosDe(b)[0])?.orden ?? 99) || (Q.asig(a.asignatura)?.orden ?? 99) - (Q.asig(b.asignatura)?.orden ?? 99));
+        if (filas.length) {
+          filas.forEach(a => {
+            const cs = this.cursosDe(a);
+            const curTxt = cs.length > 2 ? this.resumirCursos(cs) : cs.map(x => Q.nombreCurso(x)).join(', ');
+            putRow([curTxt, Q.asig(a.asignatura)?.nombre || a.asignatura, [a.nombre, a.franja].filter(Boolean).join(' · '), a.tipo || 'SR', num(a.horas)]);
+          });
+        } else {
+          ws.mergeCells(r, 1, r, 5); ws.getCell(r, 1).value = 'Sin horas de aula asignadas.'; ws.getCell(r, 1).border = borde; ws.getCell(r, 1).alignment = centro; r++;
+        }
+        ws.mergeCells(r, 1, r, 4); ws.getCell(r, 1).value = 'Total horas pedagógicas de aula'; ws.getCell(r, 1).font = { bold: true }; ws.getCell(r, 1).alignment = { horizontal: 'right', vertical: 'middle' };
+        ws.getCell(r, 5).value = c.aula; ws.getCell(r, 5).font = { bold: true }; ws.getCell(r, 5).alignment = centro;
+        for (let k = 1; k <= 5; k++) { ws.getCell(r, k).border = borde; ws.getCell(r, k).fill = relleno('FFE8EEF2'); }
+        r += 2;
+
+        // Resumen 65/35
+        putRow(['Contrato', 'Máx. aula (65/35)', 'Horas de aula', 'Equiv. cronológico', 'Horas no lectivas'], true);
+        putRow([c.contrato, c.max, c.aula, r1(c.crono), r1(noLect)]);
+        r++;
+
+        // Otras funciones y observaciones
+        ws.mergeCells(r, 1, r, 5); ws.getCell(r, 1).value = 'OTRAS FUNCIONES Y HORAS NO LECTIVAS ASIGNADAS'; ws.getCell(r, 1).font = { bold: true }; r++;
+        ws.mergeCells(r, 1, r, 5); ws.getCell(r, 1).value = d.otras || '—'; ws.getCell(r, 1).border = borde; ws.getCell(r, 1).alignment = { wrapText: true, vertical: 'top' }; ws.getRow(r).height = 36; r++;
+        if (d.obs) { ws.mergeCells(r, 1, r, 5); ws.getCell(r, 1).value = 'Observaciones: ' + d.obs; ws.getCell(r, 1).font = { italic: true, size: 9.5 }; r++; }
+        r++;
+        ws.mergeCells(r, 1, r, 5); ws.getCell(r, 1).value = `Fecha de entrega: ____ / ____ / ${cfg.anio - 1}   ·   Recibí conforme y tomo conocimiento de mi carga horaria.`; ws.getCell(r, 1).font = { size: 9.5 };
+        r += 3;
+        ws.mergeCells(r, 1, r, 2); ws.getCell(r, 1).value = '___________________________\n' + (d.nombre || 'Docente'); ws.getCell(r, 1).alignment = centro;
+        ws.getCell(r, 3).value = '_____________________\n' + (cfg.firmaUtp || 'Jefe/a de UTP'); ws.getCell(r, 3).alignment = centro;
+        ws.mergeCells(r, 4, r, 5); ws.getCell(r, 4).value = '___________________________\n' + (cfg.firmaDir || 'Director/a'); ws.getCell(r, 4).alignment = centro;
+        ws.getRow(r).height = 30;
+      });
+
+      await this.descargar(wb, `Entrega de Carga ${cfg.anio} (1 hoja por docente).xlsx`);
+    });
+  },
+
+  /** Planilla consolidada de entrega de carga + detalle por asignación + diagnóstico. */
   exportarEntrega() {
-    return this._conExcel('Preparando planilla de carga…', async X => {
+    return this._conExcel('Preparando planilla consolidada de carga…', async X => {
       const cfg = DB.cfg(); const wb = new X.Workbook(); const { borde, relleno } = this._xl;
       const encabezar = (ws, cols) => { ws.columns = cols.map(([header, key, width]) => ({ header, key, width })); const h = ws.getRow(1); h.font = { bold: true }; h.alignment = { vertical: 'middle', wrapText: true }; h.eachCell(c => { c.fill = relleno('FFE8EEF2'); c.border = borde; }); ws.views = [{ state: 'frozen', ySplit: 1 }]; ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: cols.length } }; };
-      // 1. Entrega de carga (una fila por docente)
       const ws = wb.addWorksheet(`Entrega de carga ${cfg.anio}`);
       encabezar(ws, [['Código', 'cod', 14], ['Nombre', 'nom', 32], ['Correo', 'cor', 30], ['Departamento', 'dep', 16], ['Ciclo', 'cic', 14], [`Jefatura ${cfg.anio}`, 'jef', 14], ['SR tit.', 'srT', 7], ['SEP tit.', 'sepT', 7], ['PIE tit.', 'pieT', 7], ['SR cta.', 'srC', 7], ['SEP cta.', 'sepC', 7], ['PIE cta.', 'pieC', 7], ['Contrato', 'con', 9], ['Máx. aula', 'max', 9], ['Aula asignada', 'aula', 9], ['Crono', 'cro', 8], ['Diferencia', 'dif', 9], ['Asignación', 'asg', 70], ['Otras funciones', 'otr', 30], ['Observaciones', 'obs', 24]]);
       Q.docentes().forEach(d => {
@@ -284,8 +623,6 @@ Object.assign(P, {
       });
       const tot = ws.addRow({ nom: 'TOTAL' }); tot.font = { bold: true };
       ['srT', 'sepT', 'pieT', 'srC', 'sepC', 'pieC', 'con', 'aula', 'cro'].forEach(k => { const col = ws.getColumn(k).letter; tot.getCell(k).value = { formula: `SUM(${col}2:${col}${tot.number - 1})` }; });
-      // las asignaciones en columnas separadas (como la hoja original, pero sin SPLIT)
-      // 2. Detalle por asignación (sirve para el otro programa de horarios)
       const wd = wb.addWorksheet('Detalle por asignación');
       encabezar(wd, [['Curso(s)', 'cur', 26], ['Ciclo', 'cic', 14], ['Asignatura', 'asi', 28], ['Detalle / electivo', 'det', 26], ['Franja', 'fra', 14], ['Código docente', 'cod', 14], ['Docente', 'doc', 30], ['Tipo', 'tip', 6], ['Horas', 'hor', 7], ['Bloque', 'blo', 7], ['Sala', 'sal', 14], ['Ubicadas en horario', 'ubi', 10]]);
       const an = this.analizar();
@@ -293,35 +630,37 @@ Object.assign(P, {
         const cs = this.cursosDe(a); const u = this.unidades().find(x => x.miembros.some(m => m.id === a.id));
         wd.addRow({ cur: cs.map(x => Q.nombreCurso(x)).join(', '), cic: Q.curso(cs[0])?.ciclo || '', asi: Q.asig(a.asignatura)?.nombre || a.asignatura, det: a.nombre || '', fra: a.franja || '', cod: Q.codDoc(a.docente), doc: a.docente ? Q.nombreDoc(a.docente) : '', tip: a.tipo || 'SR', hor: num(a.horas), blo: a.bloque ?? Q.asig(a.asignatura)?.bloque ?? '', sal: Q.espacio(a.espacio)?.nombre || (u ? u.espacios.map(e => Q.espacio(e)?.nombre).filter(Boolean).join(', ') : ''), ubi: u ? (an.horasUnidad.get(u.key) || 0) : '' });
       });
-      // 3. Diagnóstico
       const wg = wb.addWorksheet('Para revisar');
       encabezar(wg, [['Nivel', 'niv', 12], ['Observación', 'txt', 110]]);
       this.diagnostico().forEach(x => wg.addRow({ niv: x.nivel === 'proto' ? 'Importante' : x.nivel === 'warn' ? 'Revisar' : 'Dato', txt: x.txt }));
-      await this.descargar(wb, `Entrega de carga ${cfg.anio}.xlsx`);
+      await this.descargar(wb, `Entrega de carga ${cfg.anio} (Consolidado).xlsx`);
     });
   },
-  /** Planilla con el formato de DOTACIÓN (SR, Carga, PIE, Carga PIE, Docentes, 6535) y la hoja "Asignaciones", que se puede volver a importar. */
+
+  /** Planilla completa con el formato DOTACIÓN 2027 (SR con resumen por ciclo/asignatura, Carga, PIE, PIE sin JEC, Carga PIE, Docentes, 6535, Sedes y Espacios, y Asignaciones reimportable). */
   exportarDotacion() {
     return this._conExcel('Preparando la DOTACIÓN…', async X => {
-      const cfg = DB.cfg(); const A = S.anio, yy = String(A).slice(2); const wb = new X.Workbook(); const { borde, relleno, centro } = this._xl;
+      const cfg = DB.cfg(); const A = S.anio, yy = String(A).slice(2); const wb = new X.Workbook(); const { borde, relleno } = this._xl;
       const encabezar = (ws, cols, fila = 1) => { ws.columns = cols.map(([header, key, width]) => ({ key, width })); const h = ws.getRow(fila); cols.forEach(([t], i) => { h.getCell(i + 1).value = t; }); h.font = { bold: true }; h.alignment = { vertical: 'middle', wrapText: true }; h.eachCell(c => { c.fill = relleno('FFE8EEF2'); c.border = borde; }); ws.views = [{ state: 'frozen', ySplit: fila }]; };
       // Léame
       const wl = wb.addWorksheet('Léame'); wl.getColumn(1).width = 110;
-      [`DOTACIÓN ${A} · ${cfg.colegio || ''} · generada por la utilidad de Planificación el ${fmtFecha(hoy())}`, '',
-        'SR: asignación curso × asignatura (código del docente y horas). Solo para leer: los cambios se hacen en la utilidad.',
-        `Carga ${A}: horas de contrato, aula asignada y diferencia por docente (mismas columnas que "Carga 2027").`,
-        `PIE ${A} y Carga PIE: cálculo del decreto 170 y carga de los docentes PIE.`,
-        'Docentes: asignación de cada docente en texto (lo que antes armaba la hoja "Docentes").',
+      [`DOTACIÓN ${A} · ${cfg.colegio || ''} · generada desde la base de datos de Planificación el ${fmtFecha(hoy())}`, '',
+        'SR: asignación curso × asignatura por ciclo más resumen de horas requeridas por asignatura.',
+        `Carga ${A}: horas de contrato (titular/contrata SR, SEP, PIE), aula asignada, crono y diferencia 65/35.`,
+        `PIE ${A}, PIE sin JEC ${A} y Carga PIE: cálculo decreto 170, escenario comparativo sin JEC y carga de docentes PIE.`,
+        'Docentes: asignación de cada docente en texto (reemplaza la hoja original sin fórmulas frágiles).',
         '6535: tabla de horas de aula máximas por horas de contrato.',
+        'Sedes y Espacios: catálogo físico de sedes y salas del establecimiento.',
         'Asignaciones: una fila por asignación. Es la hoja que usa la utilidad al volver a importar este archivo (no cambie la columna "id").'].forEach((t, i) => { const c = wl.getCell(i + 1, 1); c.value = t; if (!i) c.font = { bold: true, size: 13 }; });
-      // SR (cursos × asignaturas)
+
+      // SR (cursos × asignaturas + cuadro resumen por asignatura)
       const cursos = Q.cursos(); const normales = S.asignaciones.filter(a => a.asignatura !== 'pie');
       const usadas = Q.asignaturas().filter(x => x.id !== 'pie' && normales.some(a => a.asignatura === x.id && !a.franja));
       const ws = wb.addWorksheet('SR');
-      encabezar(ws, [['Curso', 'cur', 16], ...usadas.map(x => [x.corto || x.nombre, 'a_' + x.id, 13]), ['Franjas y electivos', 'fra', 34], ['Total', 'tot', 8], ['Plan', 'plan', 8]]);
+      encabezar(ws, [['Curso', 'cur', 16], ['Ciclo', 'cic', 13], ...usadas.map(x => [x.corto || x.nombre, 'a_' + x.id, 13]), ['Franjas y electivos', 'fra', 34], ['Total', 'tot', 8], ['Plan', 'plan', 8]]);
       cursos.forEach(c => {
         const mis = normales.filter(a => this.cursosDe(a).includes(String(c.id)));
-        const row = { cur: c.nombre, plan: num(c.horasPlan) || '' };
+        const row = { cur: c.nombre, cic: c.ciclo || '', plan: num(c.horasPlan) || '' };
         usadas.forEach(x => { const xs = mis.filter(a => a.asignatura === x.id && !a.franja); if (xs.length) row['a_' + x.id] = xs.map(a => `${Q.codDoc(a.docente) || 'SIN DOCENTE'} ${fmtN(a.horas)}${a.tipo && a.tipo !== 'SR' ? ' ' + a.tipo : ''}`).join('\n'); });
         const fr = [...new Set(mis.filter(a => a.franja).map(a => a.franja))];
         row.fra = fr.map(f => `${f} (${fmtN(this.unidad('F:' + f)?.horas || 0)} h)`).join('\n');
@@ -329,6 +668,17 @@ Object.assign(P, {
         const r = ws.addRow(row); r.alignment = { vertical: 'top', wrapText: true };
         if (row.plan && row.tot !== row.plan) r.getCell('tot').fill = relleno('FFFFF2CC');
       });
+      // Cuadro resumen de horas requeridas por asignatura al pie de SR
+      ws.addRow({});
+      const rRes = ws.addRow({ cur: 'RESUMEN POR ASIGNATURA', cic: 'Hrs. Plan', ['a_' + (usadas[0]?.id || 'len')]: 'Sin docente / Vac.', ['a_' + (usadas[1]?.id || 'mat')]: 'Hrs. Ctto. Req.' });
+      rRes.font = { bold: true };
+      this.resumenAsignaturas().forEach(x => {
+        const fila = { cur: Q.asig(x.asig)?.nombre || x.asig, cic: x.horas };
+        if (usadas[0]) fila['a_' + usadas[0].id] = x.sinDocente || 0;
+        if (usadas[1]) fila['a_' + usadas[1].id] = r1(cronoDeAula(x.horas));
+        ws.addRow(fila);
+      });
+
       // Carga {año}
       const wc = wb.addWorksheet(`Carga ${A}`);
       const colsC = [['Docente', 'cod', 14], ['DOCENTES', 'nom', 32], ['Correo', 'cor', 30], ['Aula', 'aula', 7], ['Crono', 'cro', 7], [`Jef ${String(A - 2).slice(2)}`, 'j2', 8], [`Jef ${String(A - 1).slice(2)}`, 'j1', 8], [`Jef ${yy}`, 'j0', 12], ['Horas SEP', 'sepF', 7], ['Ciclo', 'cic', 10], ['Dept.', 'dep', 12], ['Otras', 'otr', 22],
@@ -349,16 +699,34 @@ Object.assign(P, {
       });
       const tc = wc.addRow({ nom: 'TOTAL' }); tc.font = { bold: true };
       ['aula', 'srT', 'sepT', 'pieT', 'srC', 'sepC', 'pieC', 'ant', 'con'].forEach(k => { tc.getCell(k).value = { formula: `SUM(${L(k)}2:${L(k)}${tc.number - 1})` }; });
-      // PIE {año}
-      const wp = wb.addWorksheet(`PIE ${A}`);
-      wp.getCell('A1').value = `PROYECCIÓN PIE ${A} · DECRETO 170`; wp.getCell('A1').font = { bold: true, size: 13 };
-      encabezar(wp, [['RBD', 'rbd', 7], ['AÑO', 'anio', 7], ['JEC', 'jec', 6], ['CURSO', 'cur', 16], ['MATRÍCULA NEET', 'neet', 10], ['MATRÍCULA NEEP', 'neep', 10], ['HRS. REQUERIDAS DTO. 170', 'req', 11], ['Profesor PIE x NEET', 'hn', 10], ['Profesor PIE x NEEP', 'hp', 10], ['HRS. PED. DOCENTE DIF.', 'ped', 10], ['HRS. CRONO. DOCENTE DIF.', 'cro', 10], ['HRS. CONTRATO DOCENTE DIF.', 'con', 10], ['HRS. CRONO. PROFES. POR CURSO', 'prof', 11], ['', 'x', 3], ['Profesor', 'doc', 34]], 3);
+
+      // PIE {año} y PIE sin JEC {año}
+      const colsPie = [['RBD', 'rbd', 7], ['AÑO', 'anio', 7], ['JEC', 'jec', 6], ['CURSO', 'cur', 16], ['MATRÍCULA NEET', 'neet', 10], ['MATRÍCULA NEEP', 'neep', 10], ['HRS. REQUERIDAS DTO. 170', 'req', 11], ['Profesor PIE x NEET', 'hn', 10], ['Profesor PIE x NEEP', 'hp', 10], ['HRS. PED. DOCENTE DIF.', 'ped', 10], ['HRS. CRONO. DOCENTE DIF.', 'cro', 10], ['HRS. CONTRATO DOCENTE DIF.', 'con', 10], ['HRS. CRONO. PROFES. POR CURSO', 'prof', 11], ['', 'x', 3], ['Profesor', 'doc', 34]];
       const T = this.pieTotales();
-      T.filas.filter(f => f.activo).forEach(f => wp.addRow({ rbd: num(cfg.rbd) || cfg.rbd, anio: A, jec: f.jec ? 'Sí' : 'No', cur: f.c.id === 'PK' ? 'NT1A' : f.c.id === 'K' ? 'NT2-A' : this.nombreCursoExport(f.c), neet: f.neet, neep: f.neep, req: f.req, hn: f.hN, hp: f.hP, ped: f.ped, cro: f.crono, con: f.contrato ?? '', prof: f.prof, doc: f.asigs.map(a => Q.nombreDoc(a.docente)).join(' / ') }));
       const coord = this.pieDoc('COORD');
-      wp.addRow({ rbd: num(cfg.rbd) || cfg.rbd, anio: A, cur: 'COORD. PIE', con: num(coord.horas ?? 44), doc: coord.docente ? Q.nombreDoc(coord.docente) : '' });
-      const tp = wp.addRow({ cur: 'TOTAL' }); tp.font = { bold: true };
-      ['neet', 'neep', 'req', 'ped', 'con', 'prof'].forEach(k => { const l = wp.getColumn(k).letter; tp.getCell(k).value = { formula: `SUM(${l}4:${l}${tp.number - 1})` }; });
+      const llenarPie = (nombreHoja, sinJec) => {
+        const wp = wb.addWorksheet(nombreHoja);
+        wp.getCell('A1').value = sinJec ? `PROYECCIÓN PIE SIN JEC ${A} · DECRETO 170` : `PROYECCIÓN PIE ${A} · DECRETO 170`; wp.getCell('A1').font = { bold: true, size: 13 };
+        encabezar(wp, colsPie, 3);
+        T.filas.filter(f => f.activo).forEach(f => {
+          const jec = sinJec ? false : f.jec;
+          const base = sinJec ? num(cfg.pieBaseSinJec ?? 7) : f.base;
+          const hN = sinJec ? num(cfg.pieNeetSinJec ?? 6) : f.hN;
+          const hP = f.hP;
+          const req = base + hP;
+          const ped = hN + hP;
+          const cro = ped * 45 / 60;
+          const con = ped ? (contratoDeAula(ped) ?? '') : 0;
+          const prof = req - cro;
+          wp.addRow({ rbd: num(cfg.rbd) || cfg.rbd, anio: A, jec: jec ? 'Sí' : 'No', cur: f.c.id === 'PK' ? 'NT1A' : f.c.id === 'K' ? 'NT2-A' : this.nombreCursoExport(f.c), neet: f.neet, neep: f.neep, req, hn: hN, hp: hP, ped, cro, con, prof, doc: f.asigs.map(a => Q.nombreDoc(a.docente)).join(' / ') });
+        });
+        wp.addRow({ rbd: num(cfg.rbd) || cfg.rbd, anio: A, cur: 'COORD. PIE', con: num(coord.horas ?? 44), doc: coord.docente ? Q.nombreDoc(coord.docente) : '' });
+        const tp = wp.addRow({ cur: 'TOTAL' }); tp.font = { bold: true };
+        ['neet', 'neep', 'req', 'ped', 'con', 'prof'].forEach(k => { const l = wp.getColumn(k).letter; tp.getCell(k).value = { formula: `SUM(${l}4:${l}${tp.number - 1})` }; });
+      };
+      llenarPie(`PIE ${A}`, false);
+      llenarPie(`PIE sin JEC ${A}`, true);
+
       // Carga PIE
       const wq = wb.addWorksheet('Carga PIE');
       encabezar(wq, [['Docente', 'doc', 34], ['Curso 1', 'c1', 14], ['Aula 1', 'a1', 7], ['Curso 2', 'c2', 22], ['Aula 2', 'a2', 7], ['Coordinación', 'coo', 9], [`Contrato ${yy}`, 'nec', 9], ['Horas Titular', 'tit', 9], ['Contrata', 'cta', 9], ['Diferencia', 'dif', 9], ['Observaciones', 'obs', 40]]);
@@ -367,13 +735,21 @@ Object.assign(P, {
         const r = wq.addRow({ doc: f.d?.nombre || f.id, c1: x1 ? this.cursosDe(x1).map(Q.nombreCurso).join(', ') : '', a1: x1 ? num(x1.horas) : '', c2: resto.map(a => this.cursosDe(a).map(Q.nombreCurso).join(', ')).join(', '), a2: resto.length ? resto.reduce((t, a) => t + num(a.horas), 0) : '', coo: f.coordH || '', nec: f.excede ? 'EXCEDE' : f.necesario, tit: f.tit || (f.cta ? 'CONTRATA' : ''), cta: f.cta || '', dif: f.dif ?? '', obs: f.d?.obs || '' });
         if (f.dif !== null && f.dif < 0) r.getCell('dif').fill = relleno('FFFADBD8');
       });
+
       // Docentes (entrega en texto)
       const wd = wb.addWorksheet('Docentes');
       encabezar(wd, [['Docente', 'cod', 14], ['Nombre', 'nom', 32], ['Contrato', 'con', 8], ['Aula', 'aula', 7], ['Jefatura', 'jef', 12], ['Asignación', 'asg', 90], ['Otras funciones', 'otr', 30]]);
       Q.docentes().forEach(d => { const c = this.cargaDocente(d.id); wd.addRow({ cod: d.codigo || '', nom: d.nombre, con: c.contrato, aula: c.aula, jef: Q.jefatura(d.id), asg: c.lista.map(a => this.textoAsignacion(a)).join('\n'), otr: d.otras || '' }).alignment = { vertical: 'top', wrapText: true }; });
+
       // 6535
       const w6 = wb.addWorksheet('6535'); encabezar(w6, [['SR', 'sr', 8], ['Contrato', 'con', 10]]);
       const t65 = tabla6535(); Object.keys(t65).map(Number).sort((a, b) => b - a).forEach(k => w6.addRow({ sr: t65[k], con: k }));
+
+      // Sedes y Espacios
+      const wse = wb.addWorksheet('Sedes y Espacios');
+      encabezar(wse, [['ID', 'id', 12], ['Sede', 'sed', 22], ['Espacio', 'nom', 26], ['Tipo', 'tip', 22], ['Ubicación', 'ubi', 20], ['Capacidad', 'cap', 10], ['Cursos asignados', 'cur', 28]]);
+      Q.espacios().forEach(e => wse.addRow({ id: e.id, sed: Q.nombreSede(e.sede), nom: e.nombre, tip: (TIPOS_SALA.find(t => t[0] === e.tipo)?.[1]) || e.tipo, ubi: e.ubicacion || '', cap: e.capacidad || 1, cur: S.cursos.filter(c => same(c.sala, e.id)).map(c => c.nombre).join(', ') }));
+
       // Asignaciones (para volver a importar)
       const wa = wb.addWorksheet('Asignaciones');
       encabezar(wa, [['id', 'id', 14], ['cursos', 'cursos', 12], ['asignatura', 'asignatura', 10], ['docente', 'docente', 16], ['horas', 'horas', 7], ['tipo', 'tipo', 6], ['franja', 'franja', 26], ['horas franja', 'hf', 8], ['nombre', 'nombre', 22], ['bloque', 'bloque', 7], ['espacio', 'espacio', 10], ['Curso(s)', 'ncur', 24], ['Asignatura (nombre)', 'nasi', 26], ['Docente (nombre)', 'ndoc', 30]]);
@@ -393,7 +769,6 @@ document.addEventListener('DOMContentLoaded', () => {
   DB.load();
   try { const v = sessionStorage.getItem('plan2027:vista'); if (v && VISTAS.some(x => x[0] === v)) S.vista = v; } catch (e) { /* bloqueado */ }
   P.render();
-  // con la sesión de la plataforma (misma pestaña): la base de la plataforma es la copia oficial
   Nube.sincronizarInicio().then(r => {
     if (r === 'bajado') { toast(`Datos de ${S.anio} traídos de la plataforma.`); P.render(); }
     else if (r === 'servidor-vacio') toast(`La plataforma todavía no tiene datos de ${S.anio}. Use "Subir todo" en Año, respaldo y plataforma.`);

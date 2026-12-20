@@ -7,7 +7,7 @@
 // =====================================================================
 const VISTAS = [
   ['inicio', 'Resumen', 'layout-dashboard'], ['importar', 'Importar planillas', 'upload'], ['docentes', 'Docentes y carga', 'users-round'],
-  ['asignacion', 'Asignación (SR)', 'table-2'], ['pie', 'PIE (decreto 170)', 'puzzle'], ['cursos', 'Cursos, salas y bloques', 'school'], ['eventos', 'Actividades no lectivas', 'calendar-clock'],
+  ['asignacion', 'Asignación (SR)', 'table-2'], ['pie', 'PIE (decreto 170)', 'puzzle'], ['cursos', 'Cursos, sedes y bloques', 'school'], ['eventos', 'Actividades no lectivas', 'calendar-clock'],
   ['parametros', 'Parámetros y FET', 'sliders-horizontal'], ['horarios', 'Horarios por curso', 'calendar-range'], ['docente', 'Horario del docente', 'contact'], ['espacios', 'Ocupación de espacios', 'door-open'],
   ['entrega', 'Entrega de carga', 'file-signature'], ['config', 'Año, respaldo y plataforma', 'database']
 ];
@@ -56,7 +56,8 @@ Object.assign(P, {
       ['Revisar el horario de cada docente', false, 'docente'],
       ['Imprimir o exportar la entrega de carga', false, 'entrega']
     ];
-    return `<header class="page__head"><div><h1>Planificación ${esc(DB.cfg().anio)}</h1><p class="lede">${esc(DB.cfg().colegio)} · dotación, asignación de profesores, espacios, horarios y entrega de carga. Uso interno de UTP.</p></div></header>
+    return `<header class="page__head"><div><h1>Planificación ${esc(DB.cfg().anio)}</h1><p class="lede">${esc(DB.cfg().colegio)} · base de datos de dotación, sedes, asignación docente, horarios y entrega de carga (solo administración/UTP).</p></div>
+      <div class="row-actions"><button class="btn" onclick="P.vincularConPlataforma()">${ico('link-2')}Vincular IDs</button><button class="btn btn--primary" onclick="P.abrirPublicarPlataforma()">${ico('send')}Configurar plataforma…</button></div></header>
       <div class="stats stats--6">
         <div class="stat" data-tone="obs"><span class="stat__num num">${docs.length}</span><span class="stat__label">docentes${S.docentes.length - docs.length ? ` (+${S.docentes.length - docs.length} vacantes)` : ''}</span></div>
         <div class="stat" data-tone="conv"><span class="stat__num num">${S.cursos.length}</span><span class="stat__label">cursos</span></div>
@@ -281,31 +282,59 @@ Object.assign(P, {
   },
 
   // ===================================================================
-  // CURSOS, SALAS, ASIGNATURAS Y JORNADAS
+  // CURSOS, SEDES, SALAS, ASIGNATURAS Y JORNADAS (BLOQUES DE HORAS)
   // ===================================================================
   vista_cursos() {
     const t = S.filtro.cur = S.filtro.cur || 'cursos';
-    const tabs = `<div class="tabs" role="tablist">${[['cursos', 'Cursos'], ['espacios', 'Salas y recintos'], ['asignaturas', 'Asignaturas'], ['jornadas', 'Jornadas y bloques']].map(([k, l]) => `<button class="tab" role="tab" aria-selected="${t === k}" onclick="S.filtro.cur='${k}'; P.render()">${l}</button>`).join('')}</div>`;
-    const head = `<header class="page__head"><div><h1>Cursos, salas y bloques</h1><p class="lede">Jornada, sala propia y profesor/a jefe de cada curso; salas especiales y su capacidad; asignaturas y horario de cada jornada.</p></div></header>`;
+    const tabs = `<div class="tabs" role="tablist">${[['cursos', 'Cursos'], ['sedes', 'Sedes'], ['espacios', 'Espacios físicos'], ['asignaturas', 'Asignaturas'], ['jornadas', 'Bloques de horas']].map(([k, l]) => `<button class="tab" role="tab" aria-selected="${t === k}" onclick="S.filtro.cur='${k}'; P.render()">${l}</button>`).join('')}</div>`;
+    const head = `<header class="page__head"><div><h1>Cursos, sedes, espacios y bloques</h1><p class="lede">Jornada, sala propia y profesor/a jefe de cada curso; sedes del establecimiento, sus espacios físicos y los bloques horarios de cada jornada.</p></div></header>`;
     let body = '';
+    const sedes = Q.sedes();
     if (t === 'cursos') {
       const horas = c => this.unidades().filter(u => u.cursos.includes(String(c))).reduce((s, u) => s + u.horas, 0);
-      body = `<section class="panel"><div class="table-wrap"><table class="table table--dense"><thead><tr><th>Curso</th><th>Jornada</th><th>Sala</th><th>Profesor/a jefe</th><th class="t-num">Plan</th><th class="t-num">En horario</th><th class="t-num">Capacidad</th></tr></thead><tbody>
-        ${Q.cursos().map(c => { const cap = this.periodosCurso(c.id).length * 5 - (c.mascara || []).length; const h = horas(c.id); return `<tr><td><input class="input" value="${esc(c.nombre)}" onchange="P.campoCurso('${esc(c.id)}','nombre',this.value)" aria-label="Nombre"></td>
+      const espOpts = Q.espacios().map(e => [e.id, sedes.length > 1 ? `${e.nombre} (${Q.nombreSede(e.sede)})` : e.nombre]);
+      body = `<section class="panel"><div class="table-wrap"><table class="table table--dense"><thead><tr><th>Curso</th><th>Jornada</th><th>Sala</th><th>Sede</th><th>Profesor/a jefe</th><th class="t-num">Plan</th><th class="t-num">En horario</th><th class="t-num">Capacidad</th></tr></thead><tbody>
+        ${Q.cursos().map(c => { const cap = this.periodosCurso(c.id).length * 5 - (c.mascara || []).length; const h = horas(c.id); const sp = Q.espacio(c.sala); return `<tr><td><input class="input" value="${esc(c.nombre)}" onchange="P.campoCurso('${esc(c.id)}','nombre',this.value)" aria-label="Nombre"></td>
           <td><select class="input" onchange="P.campoCurso('${esc(c.id)}','jornada',this.value)" aria-label="Jornada">${options(S.jornadas.map(j => [j.id, j.nombre]), c.jornada)}</select></td>
-          <td><select class="input" onchange="P.campoCurso('${esc(c.id)}','sala',this.value)" aria-label="Sala"><option value="">—</option>${options(Q.espacios().map(e => [e.id, e.nombre]), c.sala)}</select></td>
+          <td><select class="input" onchange="P.campoCurso('${esc(c.id)}','sala',this.value)" aria-label="Sala"><option value="">—</option>${options(espOpts, c.sala)}</select></td>
+          <td class="small">${sp ? chip(Q.nombreSede(sp.sede), 'neutral') : '—'}</td>
           <td><select class="input" onchange="P.campoCurso('${esc(c.id)}','jefe',this.value)" aria-label="Profesor jefe"><option value="">—</option>${options(Q.docentes().filter(d => !d.vacante).map(d => [d.id, d.nombre || d.codigo]), c.jefe)}</select></td>
           <td class="t-num"><input type="number" class="input input--num num" value="${esc(c.horasPlan || '')}" onchange="P.campoCurso('${esc(c.id)}','horasPlan',+this.value)" aria-label="Horas plan"></td>
           <td class="t-num num">${h}</td><td class="t-num num" ${h > cap ? 'data-level="high"' : ''}>${cap}</td></tr>`; }).join('')}</tbody></table></div>
         <div class="row-actions"><button class="btn btn--sm" onclick="P.nuevoCurso()">${ico('plus')}Agregar curso</button></div>
         <p class="note small">${ico('info')}"Capacidad" son los bloques de la jornada menos los marcados sin clases. Si "En horario" la supera, no caben todas las horas.</p></section>`;
+    } else if (t === 'sedes') {
+      body = `<section class="panel"><div class="table-wrap"><table class="table table--dense"><thead><tr><th>Nombre de la sede</th><th>Dirección / referencia</th><th class="t-num" title="Minutos mínimos de traslado al cambiar desde o hacia otra sede (para FET)">Traslado (min)</th><th class="t-num">Espacios</th><th>Cursos asignados</th><th></th></tr></thead><tbody>
+        ${sedes.map(sd => {
+          const esps = Q.espaciosDeSede(sd.id);
+          const espIds = new Set(esps.map(e => String(e.id)));
+          const curs = S.cursos.filter(c => espIds.has(String(c.sala)));
+          const esMatriz = same(sd.id, SEDE_MATRIZ_ID);
+          return `<tr><td><input class="input" value="${esc(sd.nombre)}" onchange="P.campo('sedes','${esc(sd.id)}','nombre',this.value)" aria-label="Nombre de sede">${esMatriz ? ' ' + chip('Predeterminada', 'conv') : ''}</td>
+            <td><input class="input" value="${esc(sd.direccion || '')}" placeholder="Ej.: Av. Principal 123" onchange="P.campo('sedes','${esc(sd.id)}','direccion',this.value)" aria-label="Dirección"></td>
+            <td class="t-num"><input type="number" min="0" max="120" step="5" class="input input--num num" value="${esc(sd.trasladoMin ?? 15)}" onchange="P.campo('sedes','${esc(sd.id)}','trasladoMin',+this.value)" aria-label="Minutos de traslado"></td>
+            <td class="t-num num"><button class="link-btn" onclick="S.filtro.sedeEsp='${esc(sd.id)}'; S.filtro.cur='espacios'; P.render()">${esps.length} espacios</button></td>
+            <td class="small">${esc(curs.map(c => c.nombre).join(', ') || '—')}</td>
+            <td>${esMatriz ? '' : `<button class="icon-btn icon-btn--sm" aria-label="Eliminar sede" onclick="P.borrarSede('${esc(sd.id)}')">${ico('trash-2')}</button>`}</td></tr>`;
+        }).join('')}</tbody></table></div>
+        <div class="row-actions"><button class="btn btn--sm btn--primary" onclick="P.nuevaSede()">${ico('plus')}Agregar sede</button></div>
+        <p class="note small">${ico('info')}Todos los espacios físicos actuales pertenecen por defecto a <strong>Sede Matriz</strong>. Al agregar nuevas sedes, puede asignar salas a cada sede y FET respetará el tiempo de traslado y límite de cambios de sede por docente.</p></section>`;
     } else if (t === 'espacios') {
-      body = `<section class="panel"><div class="table-wrap"><table class="table table--dense"><thead><tr><th>Nombre</th><th>Tipo</th><th class="t-num">Cursos a la vez</th><th>Cursos que la tienen como sala</th><th></th></tr></thead><tbody>
-        ${Q.espacios().map(e => `<tr><td><input class="input" value="${esc(e.nombre)}" onchange="P.campo('espacios','${esc(e.id)}','nombre',this.value)" aria-label="Nombre"></td><td><select class="input" onchange="P.campo('espacios','${esc(e.id)}','tipo',this.value)" aria-label="Tipo">${options(TIPOS_SALA, e.tipo)}</select></td>
-          <td class="t-num"><input type="number" min="1" max="6" class="input input--num num" value="${esc(e.capacidad || 1)}" onchange="P.campo('espacios','${esc(e.id)}','capacidad',+this.value)" aria-label="Capacidad"></td><td class="small">${esc(S.cursos.filter(c => same(c.sala, e.id)).map(c => c.nombre).join(', '))}</td>
+      const fSede = S.filtro.sedeEsp || '';
+      const lista = fSede ? Q.espacios().filter(e => same(e.sede || SEDE_MATRIZ_ID, fSede)) : Q.espacios();
+      const sedeOpts = sedes.map(sd => [sd.id, sd.nombre]);
+      body = `<section class="panel"><div class="toolbar"><div class="segs" role="group" aria-label="Filtrar por sede"><button class="seg" aria-pressed="${!fSede}" onclick="S.filtro.sedeEsp=''; P.render()">Todas las sedes (${S.espacios.length})</button>${sedes.map(sd => `<button class="seg" aria-pressed="${same(fSede, sd.id)}" onclick="S.filtro.sedeEsp='${esc(sd.id)}'; P.render()">${esc(sd.nombre)} (${Q.espaciosDeSede(sd.id).length})</button>`).join('')}</div>
+        <button class="btn btn--sm btn--primary" onclick="P.nuevoEspacio('${esc(fSede || SEDE_MATRIZ_ID)}')">${ico('plus')}Agregar espacio</button></div>
+        <div class="table-wrap"><table class="table table--dense"><thead><tr><th>Nombre</th><th>Sede</th><th>Tipo</th><th>Ubicación / piso</th><th class="t-num">Cursos a la vez</th><th>Reservable</th><th>Cursos asignados</th><th></th></tr></thead><tbody>
+        ${lista.map(e => `<tr><td><input class="input" value="${esc(e.nombre)}" onchange="P.campo('espacios','${esc(e.id)}','nombre',this.value)" aria-label="Nombre"></td>
+          <td><select class="input" onchange="P.campo('espacios','${esc(e.id)}','sede',this.value)" aria-label="Sede">${options(sedeOpts, e.sede || SEDE_MATRIZ_ID)}</select></td>
+          <td><select class="input" onchange="P.campo('espacios','${esc(e.id)}','tipo',this.value)" aria-label="Tipo">${options(TIPOS_SALA, e.tipo)}</select></td>
+          <td><input class="input" value="${esc(e.ubicacion || '')}" placeholder="Ej.: Piso 1, Ala Norte" onchange="P.campo('espacios','${esc(e.id)}','ubicacion',this.value)" aria-label="Ubicación"></td>
+          <td class="t-num"><input type="number" min="1" max="6" class="input input--num num" value="${esc(e.capacidad || 1)}" onchange="P.campo('espacios','${esc(e.id)}','capacidad',+this.value)" aria-label="Capacidad"></td>
+          <td style="text-align:center"><input type="checkbox" ${e.reservable ? 'checked' : ''} onchange="P.campo('espacios','${esc(e.id)}','reservable',this.checked)" aria-label="Reservable en Gestión"></td>
+          <td class="small">${esc(S.cursos.filter(c => same(c.sala, e.id)).map(c => c.nombre).join(', '))}</td>
           <td><button class="icon-btn icon-btn--sm" aria-label="Eliminar" onclick="P.borrarEspacio('${esc(e.id)}')">${ico('trash-2')}</button></td></tr>`).join('')}</tbody></table></div>
-        <div class="row-actions"><button class="btn btn--sm" onclick="DB.put('espacios',{id:newId('E'), nombre:'Nuevo espacio', tipo:'aula', capacidad:1, orden:99}); P.render()">${ico('plus')}Agregar espacio</button></div>
-        <p class="note small">${ico('info')}Las asignaturas con tipo de sala distinto de "Sala de clases" usan automáticamente el primer recinto de ese tipo (por ejemplo, Ed. Física → Gimnasio). En el gimnasio puede indicar 2 cursos a la vez.</p></section>`;
+        <p class="note small">${ico('info')}Todos los espacios comienzan en <strong>Sede Matriz</strong>. Al publicar a la plataforma, cada espacio sincroniza su sede en <code>05_Espacios_Edificios</code>. Las asignaturas con recinto especial (ej. Ed. Física → Gimnasio) usan automáticamente el recinto del mismo tipo.</p></section>`;
     } else if (t === 'asignaturas') {
       body = `<section class="panel"><div class="table-wrap"><table class="table table--dense"><thead><tr><th>Nombre</th><th>Abreviatura</th><th>Tipo de sala</th><th>Bloque preferido</th><th></th></tr></thead><tbody>
         ${Q.asignaturas().map(a => `<tr><td><input class="input" value="${esc(a.nombre)}" onchange="P.campo('asignaturas','${esc(a.id)}','nombre',this.value)" aria-label="Nombre"></td><td><input class="input" value="${esc(a.corto || '')}" onchange="P.campo('asignaturas','${esc(a.id)}','corto',this.value)" aria-label="Abreviatura"></td>
@@ -314,15 +343,89 @@ Object.assign(P, {
           <td>${S.asignaciones.some(x => x.asignatura === a.id) ? '' : `<button class="icon-btn icon-btn--sm" aria-label="Eliminar" onclick="DB.remove('asignaturas','${esc(a.id)}'); P.render()">${ico('trash-2')}</button>`}</td></tr>`).join('')}</tbody></table></div>
         <div class="row-actions"><button class="btn btn--sm" onclick="DB.put('asignaturas',{id:newId('X'), nombre:'Nueva asignatura', corto:'Nueva', sala:'aula', bloque:2, orden:99}); P.render()">${ico('plus')}Agregar asignatura</button></div></section>`;
     } else {
-      body = S.jornadas.map(j => `<section class="panel"><div class="panel__head"><h2>${ico('clock')}<input class="input" value="${esc(j.nombre)}" onchange="P.campo('jornadas','${esc(j.id)}','nombre',this.value)" aria-label="Nombre de la jornada"></h2>${chip(S.cursos.filter(c => c.jornada === j.id).length + ' cursos')}</div>
-        ${field('Bloques (uno por línea: inicio-fin)', `<textarea class="input num" rows="${j.periodos.length + 1}" onchange="P.guardarPeriodos('${esc(j.id)}', this.value)">${esc(j.periodos.map(p => p.join('-')).join('\n'))}</textarea>`)}
-        <p class="note small">${ico('info')}Los recreos y la colación se deducen de los espacios entre bloques. Los bloques dobles se forman con pares contiguos (1-2, 3-4…).</p></section>`).join('') +
-        `<div class="row-actions"><button class="btn btn--sm" onclick="DB.put('jornadas',{id:newId('J'), nombre:'Nueva jornada', orden:9, periodos:[['08:00','08:45'],['08:45','09:30']]}); P.render()">${ico('plus')}Agregar jornada</button></div>`;
+      body = [...S.jornadas].sort(byOrden).map(j => {
+        const pers = j.periodos || [];
+        const enUso = S.cursos.filter(c => c.jornada === j.id).length;
+        const filas = pers.map(([ini, fin], idx) => {
+          const dur = Math.max(0, toMin(fin) - toMin(ini));
+          const pausa = idx > 0 ? Math.max(0, toMin(ini) - toMin(pers[idx - 1][1])) : 0;
+          const sep = pausa > 0 ? `<tr class="pl-grid__sep"><td colspan="5">${pausa >= 25 ? 'Colación / almuerzo' : 'Recreo'} · ${pausa} min (${esc(pers[idx - 1][1])}–${esc(ini)})</td></tr>` : '';
+          return `${sep}<tr><td class="num"><strong>${idx + 1}°</strong></td>
+            <td><input type="time" class="input input--sm num" value="${esc(ini)}" onchange="P.editarBloqueJornada('${esc(j.id)}', ${idx}, 0, this.value)" aria-label="Inicio bloque ${idx + 1}"></td>
+            <td><input type="time" class="input input--sm num" value="${esc(fin)}" onchange="P.editarBloqueJornada('${esc(j.id)}', ${idx}, 1, this.value)" aria-label="Término bloque ${idx + 1}"></td>
+            <td class="num small">${dur} min</td>
+            <td><button class="icon-btn icon-btn--sm" aria-label="Quitar bloque" onclick="P.quitarBloqueJornada('${esc(j.id)}', ${idx})">${ico('x')}</button></td></tr>`;
+        }).join('');
+        return `<section class="panel"><div class="panel__head"><h2>${ico('clock')}<input class="input" value="${esc(j.nombre)}" onchange="P.campo('jornadas','${esc(j.id)}','nombre',this.value)" aria-label="Nombre de la jornada"></h2>
+          <div class="row-actions">${chip(pers.length + ' bloques', 'ink')}${chip(enUso + ' cursos', enUso ? 'conv' : 'neutral')}${enUso ? '' : `<button class="icon-btn icon-btn--sm" aria-label="Eliminar jornada" onclick="P.borrarJornada('${esc(j.id)}')">${ico('trash-2')}</button>`}</div></div>
+          <div class="table-wrap"><table class="table table--dense"><thead><tr><th style="width:4rem">Bloque</th><th style="width:9rem">Inicio</th><th style="width:9rem">Término</th><th style="width:6rem">Duración</th><th style="width:3rem"></th></tr></thead><tbody>${filas || '<tr><td colspan="5" class="small">Sin bloques configurados.</td></tr>'}</tbody></table></div>
+          <div class="row-actions" style="margin-top:0.5rem"><button class="btn btn--sm" onclick="P.agregarBloqueJornada('${esc(j.id)}', 0)">${ico('plus')}Agregar bloque seguido (+45 min)</button>
+            <button class="btn btn--sm" onclick="P.agregarBloqueJornada('${esc(j.id)}', 15)">${ico('plus')}Agregar tras recreo (+15 min)</button>
+            <button class="btn btn--sm btn--ghost" onclick="P.editarJornadaTexto('${esc(j.id)}')">${ico('file-text')}Editar como texto</button></div>
+          <p class="note small">${ico('info')}Los recreos y la colación se detectan automáticamente de los espacios entre bloques. Los bloques dobles se forman con pares contiguos (sin recreo en medio).</p></section>`;
+      }).join('') +
+        `<div class="row-actions"><button class="btn btn--sm btn--primary" onclick="DB.put('jornadas',{id:newId('J'), nombre:'Nueva jornada', orden:S.jornadas.length + 1, periodos:[['08:00','08:45'],['08:45','09:30']]}); P.render()">${ico('plus')}Agregar jornada</button></div>`;
     }
     return head + tabs + body;
   },
   campo(col, id, k, v) { const d = DB.get(col, id); if (d) { DB.put(col, { ...d, [k]: v }); this.render(); } },
   campoCurso(id, k, v) { this.campo('cursos', id, k, v); },
+  nuevaSede() {
+    ui.modal({ title: 'Nueva sede', body: `<div class="stack">${field('Nombre', '<input class="input" id="ns-n" placeholder="Ej.: Sede Anexo / Ciclo Menor">')}${field('Dirección o referencia', '<input class="input" id="ns-d" placeholder="Opcional">')}${field('Minutos mínimos de traslado entre sedes', '<input type="number" min="0" max="120" step="5" value="15" class="input num" id="ns-t">')}</div>`,
+      onOk: () => {
+        const n = el('ns-n').value.trim(); if (!n) throw new Error('Escriba el nombre de la sede.');
+        const id = 'SEDE-' + (norm(n).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').toUpperCase().slice(0, 14) || newId('S'));
+        DB.put('sedes', { id: Q.sedes().some(s => same(s.id, id)) ? newId('SEDE-') : id, nombre: n, direccion: el('ns-d').value.trim(), trasladoMin: num(el('ns-t').value), orden: S.sedes.length + 1 });
+        toast('Sede creada.'); this.render();
+      } });
+  },
+  borrarSede(id) {
+    if (same(id, SEDE_MATRIZ_ID)) return toast('La Sede Matriz no se puede eliminar.', 'error');
+    const n = Q.espaciosDeSede(id).length;
+    ui.confirm(`¿Eliminar la sede ${Q.nombreSede(id)}?${n ? ` Sus ${n} espacios pasarán a Sede Matriz.` : ''}`, () => {
+      Q.espaciosDeSede(id).forEach(e => DB.put('espacios', { ...e, sede: SEDE_MATRIZ_ID }));
+      DB.remove('sedes', id);
+      if (same(S.filtro.sedeEsp, id)) S.filtro.sedeEsp = '';
+      toast('Sede eliminada.'); this.render();
+    }, 'Eliminar');
+  },
+  nuevoEspacio(sedeId = SEDE_MATRIZ_ID) {
+    const id = newId('E');
+    DB.put('espacios', { id, nombre: 'Nuevo espacio', sede: sedeId || SEDE_MATRIZ_ID, tipo: 'aula', capacidad: 1, ubicacion: '', reservable: false, orden: S.espacios.length + 1 });
+    this.render();
+  },
+  editarBloqueJornada(jid, idx, pos, val) {
+    const j = DB.get('jornadas', jid); if (!j || !val) return;
+    const pers = (j.periodos || []).map(p => [...p]);
+    if (!pers[idx]) return;
+    pers[idx][pos] = fmtMin(toMin(val));
+    if (toMin(pers[idx][1]) <= toMin(pers[idx][0])) return toast('La hora de término debe ser posterior al inicio.', 'error');
+    pers.sort((a, b) => toMin(a[0]) - toMin(b[0]));
+    DB.put('jornadas', { ...j, periodos: pers }); this.render();
+  },
+  agregarBloqueJornada(jid, pausa = 0) {
+    const j = DB.get('jornadas', jid); if (!j) return;
+    const pers = (j.periodos || []).map(p => [...p]);
+    const ult = pers[pers.length - 1];
+    const ini = ult ? toMin(ult[1]) + pausa : 8 * 60;
+    const dur = ult ? Math.max(30, toMin(ult[1]) - toMin(ult[0])) : 45;
+    pers.push([fmtMin(ini), fmtMin(ini + dur)]);
+    DB.put('jornadas', { ...j, periodos: pers }); this.render();
+  },
+  quitarBloqueJornada(jid, idx) {
+    const j = DB.get('jornadas', jid); if (!j) return;
+    const pers = (j.periodos || []).filter((_, i) => i !== idx);
+    if (!pers.length) return toast('La jornada debe tener al menos un bloque.', 'error');
+    DB.put('jornadas', { ...j, periodos: pers }); this.render();
+  },
+  borrarJornada(jid) {
+    ui.confirm('¿Eliminar esta jornada?', () => { DB.remove('jornadas', jid); this.render(); }, 'Eliminar');
+  },
+  editarJornadaTexto(jid) {
+    const j = DB.get('jornadas', jid); if (!j) return;
+    ui.modal({ title: `Bloques de ${j.nombre}`, body: field('Un bloque por línea (inicio-fin)', `<textarea class="input num" id="ej-txt" rows="10">${esc((j.periodos || []).map(p => p.join('-')).join('\n'))}</textarea>`),
+      onOk: () => { this.guardarPeriodos(jid, el('ej-txt').value); } });
+  },
   nuevoCurso() { ui.modal({ title: 'Agregar curso', body: `<div class="grid-2">${field('Nombre', '<input class="input" id="nc-n" placeholder="Ej.: 1° Medio D">')}${field('Ciclo', `<select class="input" id="nc-c">${options([...new Set(S.cursos.map(c => c.ciclo))], 'Media')}</select>`)}</div>`, onOk: () => { const n = el('nc-n').value.trim(); if (!n) throw new Error('Escriba el nombre.'); DB.put('cursos', { id: newId('C'), nombre: n, ciclo: el('nc-c').value, jornada: 'manana', orden: 90, horasPlan: 0 }); this.render(); } }); },
   borrarEspacio(id) { ui.confirm('¿Eliminar este espacio?', () => { S.cursos.filter(c => same(c.sala, id)).forEach(c => DB.put('cursos', { ...c, sala: '' })); DB.remove('espacios', id); this.render(); }, 'Eliminar'); },
   guardarPeriodos(id, txt) {
@@ -372,8 +475,10 @@ Object.assign(P, {
     return `<header class="page__head"><div><h1>Año, respaldo y plataforma</h1><p class="lede">Año de trabajo ${esc(S.anio)}. Con su sesión de la plataforma los datos se guardan en la base de la plataforma (solo usuarios autorizados por UTP); además quedan en este navegador y puede descargar respaldos.</p></div></header>
       <div class="grid-2">
         <section class="panel"><h2>${ico(conectado ? 'cloud' : 'cloud-off')}Base de la plataforma</h2>
-          ${conectado ? `<p>Conectado como <strong>${esc(S.nube.usuario)}</strong>. Cada cambio se guarda solo en la base, en las pestañas <code>plan${esc(S.anio)}_…</code>.</p>
-            <div class="row-actions"><button class="btn" onclick="P.nubeAccion('subir')">${ico('cloud-upload')}Subir todo ${esc(S.anio)}</button><button class="btn" onclick="P.nubeAccion('bajar')">${ico('cloud-download')}Traer ${esc(S.anio)} de la plataforma</button></div>`
+          ${conectado ? `<p>Conectado como <strong>${esc(S.nube.usuario)}</strong>. Almacenamiento: <strong>${S.nube.tieneDotacionPropia ? 'libro dedicado de Dotación (04_Dotacion)' : `pestañas ocultas plan${esc(S.anio)}_… en Gestión`}</strong>${S.nube.tieneMaestra ? ' · conectado a Base_Maestra' : ''}.</p>
+            <div class="row-actions"><button class="btn" onclick="P.nubeAccion('subir')">${ico('cloud-upload')}Subir todo ${esc(S.anio)}</button><button class="btn" onclick="P.nubeAccion('bajar')">${ico('cloud-download')}Traer ${esc(S.anio)} de la plataforma</button></div>
+            <div class="option-block"><h3>${ico('send')}Configurar la plataforma desde esta base</h3><p class="small">Vincula los IDs canónicos (<code>F01…</code>, cursos, salas) y publica nómina, sedes/espacios, cursos, reuniones y horarios hacia <code>Base_Maestra</code> y <code>Gestión</code> con simulación previa.</p>
+            <div class="row-actions"><button class="btn btn--sm" onclick="P.vincularConPlataforma()">${ico('link-2')}Vincular IDs con la plataforma</button><button class="btn btn--sm btn--primary" onclick="P.abrirPublicarPlataforma()">${ico('send')}Simular y publicar…</button></div></div>`
             : `<p>${S.nube.estado === 'sin permiso' ? `<strong>Su usuario no tiene acceso a Planificación.</strong> El acceso se otorga solo en el Apps Script (propiedad PLANIFICACION_CORREOS), no desde Administración.` : `Para guardar en la plataforma, ingrese a la plataforma con su cuenta del colegio y abra <strong>Planificación</strong> desde Gestión (ícono de calendario), en la misma pestaña.`}</p>
             ${S.nube.estado.startsWith('error') ? `<p class="note small">${ico('alert-triangle')}${esc(S.nube.estado)}</p>` : ''}
             <div class="row-actions"><a class="btn btn--primary" href="../#gestion">${ico('log-in')}Ir a la plataforma</a><button class="btn" onclick="P.reconectar()">${ico('refresh-cw')}Reintentar</button></div>`}

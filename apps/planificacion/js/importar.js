@@ -403,7 +403,7 @@ Object.assign(P, {
             const nuevas = x.sesiones.filter(s => s.u || texto);
             // franjas compartidas: no duplicar si otro curso ya trajo el mismo bloque
             nuevas.forEach(s => { if (s.u && S.sesiones.some(o => o.u === s.u && o.dia === s.dia && o.p === s.p)) return; DB.put('sesiones', s); n++; });
-            if (salas && x.sala) { const e = S.espacios.find(sp => same(sp.id, 'S' + x.sala)) || DB.put('espacios', { id: 'S' + x.sala, nombre: 'Sala ' + x.sala, tipo: 'aula', capacidad: 1, orden: +x.sala }); const c = Q.curso(x.curso); if (c) DB.put('cursos', { ...c, sala: e.id }); }
+            if (salas && x.sala) { const e = S.espacios.find(sp => same(sp.id, 'S' + x.sala)) || DB.put('espacios', { id: 'S' + x.sala, nombre: 'Sala ' + x.sala, sede: SEDE_MATRIZ_ID, tipo: 'aula', capacidad: 1, orden: +x.sala }); const c = Q.curso(x.curso); if (c) DB.put('cursos', { ...c, sala: e.id }); }
           });
           toast(`Se importaron ${n} bloques de horario.`); P.render();
         } });

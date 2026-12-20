@@ -698,6 +698,75 @@ test("planificación: guarda, actualiza, borra y reemplaza por año en pestañas
   assert.equal(g.libros.G.h.usuarios.v.length, 2, "no toca otras pestañas");
 });
 
+test("planificación: sedes, bloquesDoc, libro dedicado DOTACION_SHEET_ID y publicación con simulación previa", () => {
+  const g = montarGestion();
+  g.libros.DOT = new Libro("DOT", {});
+  g.libros.M.h["00_Permisos"] = new Hoja([["email", "func_id", "rol_material", "rol_gestion", "rol_trayectoria", "cursos_asignados", "funciones_extra", "activo", "perfil_trayectoria_json", "_rev", "_del", "_por"], ["ana@andaliensur.cl", "", "docente", "docente", "asignatura", "", "", "SI", "", "1", "", "init"]]);
+  g.props.DOTACION_SHEET_ID = "DOT";
+
+  // 1. Guarda sedes y bloquesDoc en el libro dedicado DOT (no en G)
+  const b = planPost(g, "admin@andaliensur.cl", { action: "planBatch", anio: 2027, ops: [
+    { col: "sedes", id: "SEDE-MATRIZ", data: { nombre: "Sede Matriz", trasladoMin: 15 } },
+    { col: "bloquesDoc", id: "BD1", data: { docente: "F01", dia: 0, ini: "13:30", fin: "14:00", tipo: "COLACION", titulo: "Colación" } }
+  ] });
+  assert.equal(b.ok, true);
+  assert.ok(g.libros.DOT.h.plan2027_sedes, "guarda en libro dedicado DOT");
+  assert.equal(g.libros.G.h.plan2027_sedes, undefined, "no ensucia Gestión cuando existe DOTACION_SHEET_ID");
+  const anios = planPost(g, "admin@andaliensur.cl", { action: "planAnios" }).data;
+  assert.equal(anios.tieneDotacionPropia, true);
+  assert.equal(anios.tieneMaestra, true);
+  assert.deepEqual(anios.anios, [2027]);
+
+  // 2. Lee la plataforma para vincular IDs
+  const plat = planPost(g, "admin@andaliensur.cl", { action: "planLeerPlataforma" });
+  assert.equal(plat.ok, true);
+  assert.equal(plat.data.tieneMaestra, true);
+  assert.equal(plat.data.permisos.length, 1);
+
+  // 3. Simulación no escribe nada
+  const payload = {
+    alcance: { funcionarios: true, espacios: true, cursos: true, matriz: true, bloques: true, permisos: true },
+    reemplazarHorarios: true,
+    datos: {
+      funcionarios: [{ id: "F01", nombres: "Ana", apellidos: "Soto", estamento: "Docente", departamento: "Lenguaje", cargo: "Docente", horas_contrato: "40", horas_lectivas: "30", horas_no_lectivas: "5.4", email: "ana@andaliensur.cl", ciclo: "Primer-Ciclo" }],
+      espacios: [{ id: "S1", nombre: "Sala 1", edificio: "ED_MATRIZ", tipo: "Sala de clases", capacidad: "1", ubicacion: "Piso 1", reservable: "NO", orden: "1" }],
+      cursos: [{ id: "1° BÁSICO A", orden: "3", ciclo: "Primer-Ciclo", jornada: "MANANA", sala_id: "S1", profesor_jefe_id: "F01", profesor_pie_id: "", equipo_pie_ids: "" }],
+      matriz: [{ id: "PLAN-M-V1-1", categoria: "REUNION_FIJA", dia: "1", ini: "15:15", fin: "16:30", titulo: "Consejo", grupo: "Todos", sala_id: "", participantes_ids: "F01", desde: "", hasta: "", sin: "" }],
+      bloques: [
+        { id: "PL-C-1", func_id: "F01", dia: "1", ini: "08:00", fin: "09:30", tipo: "CLASE", curso_id: "1° BÁSICO A", detalle: "Lenguaje", sala_id: "S1" },
+        { id: "PL-B-BD1", func_id: "F01", dia: "1", ini: "13:30", fin: "14:00", tipo: "COLACION", curso_id: "", detalle: "Colación", sala_id: "" }
+      ],
+      permisos: [{ email: "ana@andaliensur.cl", func_id: "F01", cursos_asignados: "1° BÁSICO A" }]
+    }
+  };
+  const antesM = JSON.stringify(g.libros.M.h);
+  const antesG = JSON.stringify(g.libros.G.h);
+  const sim = planPost(g, "admin@andaliensur.cl", { action: "planPublicar", simular: true, ...payload });
+  assert.equal(sim.ok, true);
+  assert.equal(sim.data.simular, true);
+  assert.ok(sim.data.totalCambios > 0);
+  assert.equal(JSON.stringify(g.libros.M.h), antesM, "simulación no escribe Base_Maestra");
+  assert.equal(JSON.stringify(g.libros.G.h), antesG, "simulación no escribe Gestión");
+
+  // 4. Publicación real escribe Base_Maestra y Gestión y actualiza REV/EXTERNO
+  const pub = planPost(g, "admin@andaliensur.cl", { action: "planPublicar", simular: false, ...payload });
+  assert.equal(pub.ok, true);
+  assert.equal(pub.data.simular, false);
+  const funcs = g.filas("M", "04_Funcionarios");
+  assert.ok(funcs.some((f) => f.id === "F01" && f.horas_contrato === "40" && f.email === "ana@andaliensur.cl"));
+  assert.ok(funcs.some((f) => f.id === "F05"), "conserva funcionarios ya existentes en Base_Maestra");
+  const cur = g.filas("M", "06_Cursos").find((c) => c.id === "1° BÁSICO A");
+  assert.equal(cur.sala_id, "S1"); assert.equal(cur.profesor_jefe_id, "F01");
+  const esp = g.filas("G", "05_Espacios_Edificios").find((e) => e.id === "S1");
+  assert.equal(esp.edificio, "ED_MATRIZ");
+  const blqs = g.filas("G", "08_Bloques_Docentes").filter((x) => !x._del);
+  assert.deepEqual(blqs.map((x) => x.tipo).sort(), ["CLASE", "COLACION"]);
+  const perm = g.filas("M", "00_Permisos").find((p) => p.email === "ana@andaliensur.cl");
+  assert.equal(perm.cursos_asignados, "1° BÁSICO A");
+  assert.equal(perm.func_id, "F01");
+  assert.equal(perm.rol_trayectoria, "asignatura", "no altera roles existentes");
+});
+
 test("v2: la ficha trae solo sus apoyos y el curso cuenta solo sus estudiantes", () => {
   const e = conEstudiantes();
   v2(e, "tres", "registrar", { tipo: "entrevista", estudianteId: "s1", fecha: HOY, datos: { con: "Apoderado", motivo: "Rendimiento" } });

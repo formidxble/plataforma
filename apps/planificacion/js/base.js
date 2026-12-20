@@ -12,8 +12,8 @@
 // =====================================================================
 const P = window.P = {};
 
-const COLS = ['config', 'docentes', 'cursos', 'asignaturas', 'asignaciones', 'espacios', 'jornadas', 'sesiones', 'eventos', 'pie', 'restricciones'];
-const COL_LABEL = { config: 'Configuración', docentes: 'Docentes', cursos: 'Cursos', asignaturas: 'Asignaturas', asignaciones: 'Asignaciones (SR)', espacios: 'Espacios', jornadas: 'Jornadas y bloques', sesiones: 'Bloques de horario', eventos: 'Actividades no lectivas', pie: 'PIE por curso', restricciones: 'Parámetros de horario' };
+const COLS = ['config', 'sedes', 'docentes', 'cursos', 'asignaturas', 'asignaciones', 'espacios', 'jornadas', 'sesiones', 'bloquesDoc', 'eventos', 'pie', 'restricciones'];
+const COL_LABEL = { config: 'Configuración', sedes: 'Sedes', docentes: 'Docentes', cursos: 'Cursos', asignaturas: 'Asignaturas', asignaciones: 'Asignaciones (SR)', espacios: 'Espacios', jornadas: 'Jornadas y bloques', sesiones: 'Bloques de horario', bloquesDoc: 'Bloques no lectivos docentes', eventos: 'Actividades institucionales', pie: 'PIE por curso', restricciones: 'Parámetros de horario' };
 const DIAS = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes'];
 const DIAS_C = ['Lu', 'Ma', 'Mi', 'Ju', 'Vi'];
 const LS_VIEJO = 'plan2027:datos:v1';            // versión anterior (solo 2027)
@@ -34,6 +34,13 @@ const cronoDeAula = aula => ((Number(aula) || 0) * 45 / 0.65) / 60;
 const TIPOS_SALA = [['aula', 'Sala de clases'], ['gimnasio', 'Gimnasio / multicancha'], ['laboratorio', 'Laboratorio de ciencias'], ['computacion', 'Sala de computación'], ['musica', 'Sala de música'], ['artes', 'Sala de artes'], ['cra', 'CRA / biblioteca'], ['otro', 'Otro recinto']];
 const TIPOS_HORA = ['SR', 'SEP', 'PIE'];
 const TIPOS_EVENTO = [['consejo', 'Consejo de profesores'], ['reunion', 'Reunión (departamento, ciclo, lineal)'], ['colaboracion', 'Trabajo colaborativo / PIE'], ['preparacion', 'Preparación de la enseñanza'], ['colacion', 'Colación'], ['atencion', 'Atención de apoderados'], ['otro', 'Otra actividad']];
+const TIPOS_BLOQUE_DOC = [
+  ['NOLECT', 'Preparación'], ['COLAB', 'Colaboración'], ['COLACION', 'Colación'],
+  ['CODOC', 'Co-docencia PIE'], ['AULAREC', 'Aula de recursos PIE'],
+  ['APOD', 'Atención de apoderados'], ['GESTION', 'Gestión / Coordinación'], ['TURNO', 'Turno / Recreo']
+];
+const SEDE_MATRIZ_ID = 'SEDE-MATRIZ';
+const DEF_SEDES = [{ id: SEDE_MATRIZ_ID, nombre: 'Sede Matriz', direccion: '', trasladoMin: 15, edificioGestion: 'ED_MATRIZ', orden: 1 }];
 
 const DEF_JORNADAS = [
   { id: 'jec', nombre: 'JEC 1° a 4° básico (8:00 a 15:00)', orden: 1, periodos: [['08:00', '08:45'], ['08:45', '09:30'], ['09:45', '10:30'], ['10:30', '11:15'], ['11:30', '12:15'], ['12:15', '13:00'], ['13:30', '14:15'], ['14:15', '15:00']] },
@@ -67,9 +74,9 @@ function cursosPorDefecto() {
 
 function espaciosPorDefecto() {
   const out = [];
-  for (let i = 1; i <= 15; i++) out.push({ id: `S${i}`, nombre: `Sala ${i}`, tipo: 'aula', capacidad: 1, orden: i });
-  out.push({ id: 'GIM', nombre: 'Gimnasio', tipo: 'gimnasio', capacidad: 2, orden: 20 }, { id: 'LAB', nombre: 'Laboratorio de ciencias', tipo: 'laboratorio', capacidad: 1, orden: 21 },
-    { id: 'MUS', nombre: 'Sala de música', tipo: 'musica', capacidad: 1, orden: 22 }, { id: 'CRA', nombre: 'CRA / biblioteca', tipo: 'cra', capacidad: 1, orden: 23 }, { id: 'COMP', nombre: 'Sala de computación', tipo: 'computacion', capacidad: 1, orden: 24 });
+  for (let i = 1; i <= 15; i++) out.push({ id: `S${i}`, nombre: `Sala ${i}`, sede: SEDE_MATRIZ_ID, tipo: 'aula', capacidad: 1, ubicacion: '', reservable: false, orden: i });
+  out.push({ id: 'GIM', nombre: 'Gimnasio', sede: SEDE_MATRIZ_ID, tipo: 'gimnasio', capacidad: 2, ubicacion: '', reservable: true, orden: 20 }, { id: 'LAB', nombre: 'Laboratorio de ciencias', sede: SEDE_MATRIZ_ID, tipo: 'laboratorio', capacidad: 1, ubicacion: '', reservable: true, orden: 21 },
+    { id: 'MUS', nombre: 'Sala de música', sede: SEDE_MATRIZ_ID, tipo: 'musica', capacidad: 1, ubicacion: '', reservable: true, orden: 22 }, { id: 'CRA', nombre: 'CRA / biblioteca', sede: SEDE_MATRIZ_ID, tipo: 'cra', capacidad: 1, ubicacion: '', reservable: true, orden: 23 }, { id: 'COMP', nombre: 'Sala de computación', sede: SEDE_MATRIZ_ID, tipo: 'computacion', capacidad: 1, ubicacion: '', reservable: true, orden: 24 });
   return out;
 }
 
@@ -177,15 +184,20 @@ const DB = P.DB = {
   },
   /** Años con datos en este navegador. */
   aniosLocales() { const out = []; try { for (let i = 0; i < localStorage.length; i++) { const m = String(localStorage.key(i)).match(/^plan:datos:v2:(\d{4})$/); if (m) out.push(+m[1]); } if (localStorage.getItem(LS_VIEJO)) out.push(2027); } catch (e) { /* bloqueado */ } return [...new Set(out)].sort(); },
-  /** Crea lo mínimo para trabajar: configuración, jornadas, asignaturas, cursos y espacios por defecto. */
+  /** Crea lo mínimo para trabajar: configuración, sedes, jornadas, asignaturas, cursos y espacios por defecto. */
   asegurarBase() {
     if (!S.config.find(c => c.id === 'main')) S.config.push({ ...DEF_CONFIG, anio: S.anio });
     else S.config = S.config.map(c => c.id === 'main' ? { ...DEF_CONFIG, ...c, anio: S.anio } : c);
+    if (!S.sedes.length) S.sedes = DEF_SEDES.map(s => ({ ...s }));
+    else if (!S.sedes.some(s => same(s.id, SEDE_MATRIZ_ID))) S.sedes.unshift({ ...DEF_SEDES[0] });
     if (!S.jornadas.length) S.jornadas = DEF_JORNADAS.map(j => ({ ...j }));
     // asignaturas: las que falten de la lista base (por ejemplo, "Apoyo PIE" en datos antiguos)
     DEF_ASIGNATURAS.forEach(([id, nombre, corto, sala, bloque], i) => { if (!S.asignaturas.some(a => a.id === id)) S.asignaturas.push({ id, nombre, corto, sala, bloque, orden: i + 1 }); });
     if (!S.cursos.length) S.cursos = cursosPorDefecto();
     if (!S.espacios.length) S.espacios = espaciosPorDefecto();
+    // Todos los espacios sin sede (o con sede eliminada) quedan en Sede Matriz por defecto
+    const sedesOk = new Set(S.sedes.map(s => String(s.id)));
+    S.espacios.forEach(e => { if (!e.sede || !sedesOk.has(String(e.sede))) e.sede = SEDE_MATRIZ_ID; });
   },
   importarSnapshot(d, modo = 'reemplazar') {
     if (!d || d._formato !== 'planificacion-2027') throw new Error('El archivo no es un respaldo de la utilidad de planificación.');
@@ -240,7 +252,10 @@ const Nube = P.Nube = {
     try {
       const r = await this.call('planAnios');
       if (!r || !Array.isArray(r.anios)) throw new Error('El servidor de la plataforma todavía no tiene el módulo de planificación (falta publicar la nueva versión de api-gestion).');
-      Object.assign(S.nube, { conectado: true, estado: 'conectado', usuario: r.nombre || '', anios: r.anios || [] });
+      Object.assign(S.nube, {
+        conectado: true, estado: 'conectado', usuario: r.nombre || '', anios: r.anios || [],
+        tieneMaestra: !!r.tieneMaestra, tieneDotacionPropia: !!r.tieneDotacionPropia
+      });
       return true;
     } catch (e) { S.nube.conectado = false; if (!/sin permiso|sin sesión/.test(S.nube.estado)) S.nube.estado = 'error: ' + e.message; return false; }
     finally { P.marcarEstado?.(); }
@@ -284,6 +299,14 @@ const Nube = P.Nube = {
     COLS.forEach(c => { S[c] = Array.isArray(d[c]) ? d[c] : []; });
     S.dirty = new Set(); S.borrados = []; DB.asegurarBase(); DB.guardarLocal();
     S.nube.ultima = new Date().toISOString(); S.nube.estado = 'guardado'; this.guardarCfg(); P.marcarEstado?.();
+  },
+  /** Lee el estado actual de Base_Maestra y Gestión para vincular IDs canónicos o inicializar. */
+  async leerPlataforma(destinoGestionId = '') {
+    return await this.call('planLeerPlataforma', destinoGestionId ? { destinoGestionId } : {});
+  },
+  /** Simula (simular=true) o publica (simular=false) los datos de Planificación hacia Base_Maestra y Gestión. */
+  async publicarPlataforma({ simular = true, alcance = {}, reemplazarHorarios = false, destinoGestionId = '', datos = {} }) {
+    return await this.call('planPublicar', { simular, alcance, reemplazarHorarios, destinoGestionId, datos });
   }
 };
 
@@ -291,10 +314,14 @@ const Nube = P.Nube = {
 // ACCESO RÁPIDO A LOS DATOS
 // =====================================================================
 const Q = P.Q = {
+  sede: id => S.sedes.find(s => same(s.id, id)) || S.sedes.find(s => same(s.id, SEDE_MATRIZ_ID)) || S.sedes[0],
+  sedes: () => [...S.sedes].sort(byOrden),
+  nombreSede: id => Q.sede(id)?.nombre || 'Sede Matriz',
   curso: id => S.cursos.find(c => same(c.id, id)),
   docente: id => S.docentes.find(d => same(d.id, id)),
   asig: id => S.asignaturas.find(a => same(a.id, id)),
   espacio: id => S.espacios.find(e => same(e.id, id)),
+  espaciosDeSede: sid => Q.espacios().filter(e => same(e.sede || SEDE_MATRIZ_ID, sid)),
   jornada: id => S.jornadas.find(j => same(j.id, id)) || S.jornadas[0],
   cursos: () => [...S.cursos].sort(byOrden),
   docentes: () => [...S.docentes].sort((a, b) => String(a.nombre || a.codigo).localeCompare(String(b.nombre || b.codigo), 'es')),

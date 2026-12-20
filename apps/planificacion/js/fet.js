@@ -11,7 +11,7 @@
 // - Importa el resultado (archivo *_data_and_timetable.fet o *_activities.xml) como bloques del horario.
 // Colección `restricciones`: { id: 'main', ... } y { id: 'D:<docente>', maxDias, maxBloquesDia, maxHuecos }.
 // =====================================================================
-const DEF_RESTR = { id: 'main', maxHuecosDoc: 6, maxBloquesDiaDoc: 8, minDiasPeso: 95, huecosCurso: true, salas: true, pesoHuecosDoc: 100 };
+const DEF_RESTR = { id: 'main', maxHuecosDoc: 6, maxBloquesDiaDoc: 8, minDiasPeso: 95, huecosCurso: true, salas: true, pesoHuecosDoc: 100, maxCambiosSedeDia: 1 };
 const LS_FET = anio => 'plan:fet:' + anio;
 const xe = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' }[c]));
 
@@ -58,6 +58,7 @@ Object.assign(P, {
           ${n('maxHuecosDoc', 'Horas libres (ventanas) por semana, máximo por docente', 'Bloques de 45 min sin clase entre clases. Vacío = sin límite. Los recreos no cuentan.')}
           ${n('maxBloquesDiaDoc', 'Bloques de clase por día, máximo por docente', 'Vacío = sin límite.', 1, 14)}
           ${n('minDiasPeso', 'Repartir una asignatura en días distintos (importancia %)', '0 = no exigir; 95 = casi siempre; 100 = obligatorio (puede no tener solución).', 0, 100)}
+          ${n('maxCambiosSedeDia', 'Cambios de sede por día, máximo por docente (si hay más de 1 sede)', 'Vacío = sin límite. El tiempo de traslado entre sedes se configura en Cursos → Sedes.', 0, 5)}
           <label class="check"><input type="checkbox" ${R.huecosCurso ? 'checked' : ''} onchange="P.setRestr('huecosCurso', this.checked)"><span>Los cursos no tienen horas libres entre clases</span></label>
           <label class="check"><input type="checkbox" ${R.salas ? 'checked' : ''} onchange="P.setRestr('salas', this.checked)"><span>Considerar salas y recintos (laboratorio, gimnasio, sala del curso)</span></label>
           <p class="note small">${ico('info')}Además, siempre: sin choques de curso, docente ni sala; jornadas y bloques sin clases de cada curso; actividades no lectivas y "no disponible" de cada docente; bloques dobles sin cruzar recreos; bloques fijados se respetan.</p></div></section>
@@ -180,8 +181,9 @@ Object.assign(P, {
     w('<Activities_List>');
     reales.forEach(a => w(`<Activity>${a.docentes.map(n => `<Teacher>${xe(n)}</Teacher>`).join('')}<Subject>${xe(a.subject)}</Subject>${a.tag ? `<Activity_Tag>${xe(a.tag)}</Activity_Tag>` : ''}${a.cursos.map(n => `<Students>${xe(n)}</Students>`).join('')}<Duration>${a.dur}</Duration><Total_Duration>${a.total}</Total_Duration><Id>${a.id}</Id><Activity_Group_Id>${a.grupo}</Activity_Group_Id><Active>true</Active><Comments>${xe(`plan|${a.u.key}|${a.len}|${a.fijo ? 1 : 0}`)}</Comments></Activity>`));
     w('</Activities_List>');
-    w('<Buildings_List></Buildings_List>');
-    w(`<Rooms_List>${salas.map(e => `<Room><Name>${xe(e.nombre)}</Name><Building></Building><Capacity>30000</Capacity><Virtual>false</Virtual><Comments></Comments></Room>`).join('\n')}</Rooms_List>`);
+    const sedesEnUso = [...new Set(salas.map(e => Q.nombreSede(e.sede)))];
+    w(`<Buildings_List>${sedesEnUso.map(n => `<Building><Name>${xe(n)}</Name><Comments></Comments></Building>`).join('\n')}</Buildings_List>`);
+    w(`<Rooms_List>${salas.map(e => `<Room><Name>${xe(e.nombre)}</Name><Building>${xe(Q.nombreSede(e.sede))}</Building><Capacity>30000</Capacity><Virtual>false</Virtual><Comments></Comments></Room>`).join('\n')}</Rooms_List>`);
     const ok = '<Active>true</Active><Comments></Comments>';
     w('<Time_Constraints_List>');
     w(`<ConstraintBasicCompulsoryTime><Weight_Percentage>100</Weight_Percentage>${ok}</ConstraintBasicCompulsoryTime>`);
@@ -219,6 +221,16 @@ Object.assign(P, {
     w('<Space_Constraints_List>');
     w(`<ConstraintBasicCompulsorySpace><Weight_Percentage>100</Weight_Percentage>${ok}</ConstraintBasicCompulsorySpace>`);
     if (R.salas) reales.filter(a => a.u.espacios.length === 1).forEach(a => { const e = Q.espacio(a.u.espacios[0]); if (e && salas.includes(e)) w(`<ConstraintActivityPreferredRoom><Weight_Percentage>100</Weight_Percentage><Activity_Id>${a.id}</Activity_Id><Room>${xe(e.nombre)}</Room><Permanently_Locked>${a.fijo ? 'true' : 'false'}</Permanently_Locked>${ok}</ConstraintActivityPreferredRoom>`); });
+    if (R.salas && sedesEnUso.length > 1) {
+      if (R.maxCambiosSedeDia !== '' && R.maxCambiosSedeDia != null) {
+        w(`<ConstraintTeachersMaxBuildingChangesPerDay><Weight_Percentage>100</Weight_Percentage><Max_Building_Changes_Per_Day>${Math.max(0, Math.round(num(R.maxCambiosSedeDia)))}</Max_Building_Changes_Per_Day>${ok}</ConstraintTeachersMaxBuildingChangesPerDay>`);
+      }
+      const trasladoMin = Math.max(0, ...Q.sedes().map(sd => num(sd.trasladoMin)));
+      const ticsTraslado = Math.ceil(trasladoMin / T.tick);
+      if (ticsTraslado > 0) {
+        w(`<ConstraintTeachersMinGapsBetweenBuildingChanges><Weight_Percentage>100</Weight_Percentage><Min_Gaps_Between_Building_Changes>${ticsTraslado}</Min_Gaps_Between_Building_Changes>${ok}</ConstraintTeachersMinGapsBetweenBuildingChanges>`);
+      }
+    }
     w('</Space_Constraints_List>');
     w('</fet>');
     const mapa = { fecha: new Date().toISOString(), tick: T.tick, t0: T.t0, acts: Object.fromEntries(reales.map(a => [a.id, [a.u.key, a.len, a.fijo ? 1 : 0]])) };

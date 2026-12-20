@@ -85,11 +85,18 @@ Object.assign(P, {
   docentesSesion(s) { return s.u ? (this.unidad(s.u)?.docentes || []) : (s.docentes || []); },
   etiquetaSesion(s) { return s.u ? (this.unidad(s.u)?.etiqueta || '(asignación eliminada)') : (s.etiqueta || 'Bloque'); },
 
-  /** Actividades no lectivas y bloqueos que afectan a un docente (por día). */
+  /** Actividades no lectivas, bloques individuales del docente y bloqueos (por día). */
+  bloquesDocDe(docId) {
+    return (S.bloquesDoc || []).filter(b => same(b.docente, docId)).sort((a, b) => a.dia - b.dia || toMin(a.ini) - toMin(b.ini));
+  },
   actividadesDocente(docId) {
     const d = Q.docente(docId); const out = [];
     (d?.bloqueos || []).forEach(b => out.push({ dia: +b.dia, ini: toMin(b.ini), fin: toMin(b.fin), titulo: b.motivo || 'No disponible', tipo: 'bloqueo' }));
     S.eventos.forEach(e => { if (this.eventoAplica(e, d)) (e.dias?.length ? e.dias : [e.dia]).forEach(dia => out.push({ dia: +dia, ini: toMin(e.ini), fin: toMin(e.fin), titulo: e.titulo, tipo: e.tipo, evento: e.id })); });
+    this.bloquesDocDe(docId).forEach(b => {
+      const eti = b.titulo || (TIPOS_BLOQUE_DOC.find(t => t[0] === b.tipo)?.[1] || b.tipo || 'No lectivo');
+      out.push({ dia: +b.dia, ini: toMin(b.ini), fin: toMin(b.fin), titulo: eti, tipo: b.tipo || 'NOLECT', sala: b.sala ? Q.espacio(b.sala)?.nombre || '' : '', bloqueDocId: b.id, esBloqueDoc: true });
+    });
     return out;
   },
   eventoAplica(e, d) {
@@ -206,8 +213,84 @@ Object.assign(P, {
       } else texto = `${this.cursosSesion(s).map(c => Q.nombreCurso(c)).join(', ')}\n${s.etiqueta || ''}`;
       items.push({ dia: s.dia, ini: iv.ini, fin: iv.fin, texto, sala, tipo: 'clase', sid: s.id });
     });
-    this.actividadesDocente(docId).forEach(a => items.push({ dia: a.dia, ini: a.ini, fin: a.fin, texto: `${a.titulo}\n(${fmtMin(a.ini)} – ${fmtMin(a.fin)})`, tipo: a.tipo }));
+    this.actividadesDocente(docId).forEach(a => items.push({ dia: a.dia, ini: a.ini, fin: a.fin, texto: a.esBloqueDoc && (a.tipo === 'NOLECT' || a.tipo === 'COLAB') ? a.titulo : `${a.titulo}\n(${fmtMin(a.ini)} – ${fmtMin(a.fin)})`, sala: a.sala || '', tipo: a.tipo, bloqueDocId: a.bloqueDocId || '', evento: a.evento || '' }));
     return items.sort((a, b) => a.dia - b.dia || a.ini - b.ini);
+  },
+  /** Resumen diario de jornada laboral del docente (formato VEGA SANCHEZ): entrada, salida, colación y horas trabajadas. */
+  resumenJornadaDocente(docId) {
+    const items = this.horarioDocente(docId);
+    const dias = DIAS.map((_, k) => {
+      const xs = items.filter(i => i.dia === k && i.tipo !== 'bloqueo');
+      if (!xs.length) return null;
+      const entrada = Math.min(...xs.map(i => i.ini));
+      const salida = Math.max(...xs.map(i => i.fin));
+      const cols = xs.filter(i => String(i.tipo || '').toUpperCase() === 'COLACION' || String(i.tipo || '').toLowerCase() === 'colacion');
+      const colacionMin = cols.reduce((t, c) => t + Math.max(0, c.fin - c.ini), 0);
+      const colIni = cols.length ? Math.min(...cols.map(c => c.ini)) : null;
+      const colFin = cols.length ? Math.max(...cols.map(c => c.fin)) : null;
+      const trabajadas = Math.max(0, (salida - entrada) - colacionMin);
+      return { entrada, salida, colIni, colFin, colacionMin, perm: salida - entrada, trabajadas };
+    });
+    const totalTrabajadas = dias.reduce((t, x) => t + (x ? x.trabajadas : 0), 0);
+    const totalColacion = dias.reduce((t, x) => t + (x ? x.colacionMin : 0), 0);
+    const totalPerm = dias.reduce((t, x) => t + (x ? x.perm : 0), 0);
+    return { dias, totalTrabajadas, totalColacion, totalPerm };
+  },
+  /** Sugiere colación (13:30-14:00 en días de jornada completa) y bloques de Preparación/Colaboración en huecos libres. */
+  autocompletarNoLectivasDocente(docId) {
+    const d = Q.docente(docId); if (!d) return 0;
+    const nl = this.noLectivas(docId);
+    const items = this.horarioDocente(docId);
+    const ocupados = (dia, ini, fin) => items.some(x => x.dia === dia && x.ini < fin && ini < x.fin) ||
+      nuevos.some(x => x.dia === dia && toMin(x.ini) < fin && ini < toMin(x.fin));
+    const nuevos = [];
+    // 1. Colación 13:30-14:00 en días donde el docente tiene actividad en la mañana (<13:30) y en la tarde (>=14:00)
+    for (let dia = 0; dia < 5; dia++) {
+      const xs = items.filter(x => x.dia === dia && x.tipo !== 'bloqueo');
+      const tieneM = xs.some(x => x.ini < 13 * 60 + 30);
+      const tieneT = xs.some(x => x.fin > 14 * 60);
+      const yaCol = xs.some(x => /colacion/i.test(String(x.tipo || '')));
+      if (tieneM && tieneT && !yaCol && !ocupados(dia, 13 * 60 + 30, 14 * 60)) {
+        nuevos.push({ id: newId('BD'), docente: String(docId), dia, ini: '13:30', fin: '14:00', tipo: 'COLACION', titulo: 'Colación' });
+      }
+    }
+    // 2. Minutos ya ubicados en bloques no lectivos o reuniones
+    const minYaPrep = this.bloquesDocDe(docId).filter(b => b.tipo === 'NOLECT').reduce((t, b) => t + Math.max(0, toMin(b.fin) - toMin(b.ini)), 0);
+    const minYaColab = this.bloquesDocDe(docId).filter(b => b.tipo === 'COLAB').reduce((t, b) => t + Math.max(0, toMin(b.fin) - toMin(b.ini)), 0) +
+      items.filter(x => x.evento && !/colacion/i.test(String(x.tipo || ''))).reduce((t, x) => t + Math.max(0, x.fin - x.ini), 0);
+    let faltaPrep = Math.max(0, Math.round(nl.prepMin - minYaPrep));
+    let faltaColab = Math.max(0, Math.round(nl.colabMin - minYaColab));
+    // Ventanas candidatas (bloques estándar de 45 min dentro de los días en que ya viene el docente)
+    const tramosBase = [
+      ['08:00', '08:45'], ['08:45', '09:30'], ['09:45', '10:30'], ['10:30', '11:15'],
+      ['11:30', '12:15'], ['12:15', '13:00'], ['13:00', '13:45'],
+      ['14:00', '14:45'], ['14:45', '15:30'], ['15:45', '16:30'], ['16:30', '17:15'],
+      ['17:30', '18:15'], ['18:15', '19:00']
+    ];
+    for (let dia = 0; dia < 5 && (faltaPrep >= 30 || faltaColab >= 30); dia++) {
+      const xs = items.filter(x => x.dia === dia && x.tipo !== 'bloqueo');
+      if (!xs.length) continue;
+      const minD = Math.min(...xs.map(x => x.ini)), maxD = Math.max(...xs.map(x => x.fin));
+      // primero huecos internos, luego adyacentes
+      const cand = tramosBase.map(([a, b]) => ({ a, b, ini: toMin(a), fin: toMin(b) }))
+        .filter(t => !ocupados(dia, t.ini, t.fin))
+        .sort((x, y) => {
+          const ix = x.ini >= minD && x.fin <= maxD ? 0 : 1;
+          const iy = y.ini >= minD && y.fin <= maxD ? 0 : 1;
+          return ix - iy || Math.abs(x.ini - minD) - Math.abs(y.ini - minD);
+        });
+      for (const t of cand) {
+        if (faltaPrep >= 30) {
+          nuevos.push({ id: newId('BD'), docente: String(docId), dia, ini: t.a, fin: t.b, tipo: 'NOLECT', titulo: 'Preparación' });
+          faltaPrep -= (t.fin - t.ini);
+        } else if (faltaColab >= 30) {
+          nuevos.push({ id: newId('BD'), docente: String(docId), dia, ini: t.a, fin: t.b, tipo: 'COLAB', titulo: 'Colaboración' });
+          faltaColab -= (t.fin - t.ini);
+        }
+      }
+    }
+    if (nuevos.length) DB.putMany('bloquesDoc', nuevos);
+    return nuevos.length;
   },
   /** "3° Medio A, B y C" en vez de la lista completa. */
   resumirCursos(ids) {
