@@ -2,10 +2,10 @@ import React, { useEffect, useRef, useState } from "react";
 import {
   BookOpen,
   CalendarDays,
-  CalendarRange,
   GraduationCap,
   LogOut,
   ShieldCheck,
+  Wrench,
 } from "lucide-react";
 import { useAuth } from "./auth";
 import { callAppApi } from "./api";
@@ -23,9 +23,9 @@ const APPS: Array<{
   badge?: string;
   icon: React.ComponentType<{ size?: number }>;
 }> = [
-  { key: "gestion", label: "Gestión", icon: CalendarDays },
-  { key: "material", label: "Banco de Material", icon: BookOpen },
-  { key: "trayectoria", label: "Trayectoria Escolar", icon: GraduationCap },
+  { key: "gestion", label: "Actividades", icon: CalendarDays },
+  { key: "material", label: "Clases y Material", icon: BookOpen },
+  { key: "trayectoria", label: "Libro de Clases", icon: GraduationCap },
 ];
 
 export function PortalBar({
@@ -73,9 +73,9 @@ export function PortalBar({
             );
           })}
           {puedePlanificar && (
-            <a className="mch-portal-tab" href="./planificacion/" title="Dotación, horarios y entrega de carga">
-              <CalendarRange size={15} />
-              <span>Planificación</span>
+            <a className="mch-portal-tab" href="./planificacion/" title="Mantenimiento: dotación, sedes, horarios y entrega de carga">
+              <Wrench size={15} />
+              <span>Mantenimiento</span>
             </a>
           )}
         </div>

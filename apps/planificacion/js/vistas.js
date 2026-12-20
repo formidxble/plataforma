@@ -20,7 +20,7 @@ Object.assign(P, {
     let html;
     try { html = fn.call(this); } catch (e) { console.error(e); html = `<section class="panel">${empty('alert-triangle', 'No se pudo mostrar esta sección: ' + e.message)}</section>`; }
     el('p-main').innerHTML = `<div class="page">${html}</div>`;
-    document.title = `${(VISTAS.find(v => v[0] === S.vista) || VISTAS[0])[1]} · Planificación ${DB.cfg().anio}`;
+    document.title = `${(VISTAS.find(v => v[0] === S.vista) || VISTAS[0])[1]} · Mantenimiento ${DB.cfg().anio}`;
     this.marcarEstado(); icons();
   },
   ir(v) { S.vista = v; S.hsel = null; S.hmask = false; try { sessionStorage.setItem('plan2027:vista', v); } catch (e) { /* bloqueado */ } document.body.classList.remove('nav-open'); this.render(); window.scrollTo(0, 0); },
@@ -56,7 +56,7 @@ Object.assign(P, {
       ['Revisar el horario de cada docente', false, 'docente'],
       ['Imprimir o exportar la entrega de carga', false, 'entrega']
     ];
-    return `<header class="page__head"><div><h1>Planificación ${esc(DB.cfg().anio)}</h1><p class="lede">${esc(DB.cfg().colegio)} · base de datos de dotación, sedes, asignación docente, horarios y entrega de carga (solo administración/UTP).</p></div>
+    return `<header class="page__head"><div><h1>Mantenimiento ${esc(DB.cfg().anio)}</h1><p class="lede">${esc(DB.cfg().colegio)} · base de datos de dotación, sedes, asignación docente, horarios y entrega de carga (solo administración/UTP).</p></div>
       <div class="row-actions"><button class="btn" onclick="P.vincularConPlataforma()">${ico('link-2')}Vincular IDs</button><button class="btn btn--primary" onclick="P.abrirPublicarPlataforma()">${ico('send')}Configurar plataforma…</button></div></header>
       <div class="stats stats--6">
         <div class="stat" data-tone="obs"><span class="stat__num num">${docs.length}</span><span class="stat__label">docentes${S.docentes.length - docs.length ? ` (+${S.docentes.length - docs.length} vacantes)` : ''}</span></div>

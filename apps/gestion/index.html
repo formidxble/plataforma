@@ -6,8 +6,8 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://accounts.google.com; style-src 'self' 'unsafe-inline' https://accounts.google.com; connect-src 'self' https://script.google.com https://script.googleusercontent.com https://accounts.google.com; frame-src https://accounts.google.com; img-src 'self' data: https://*.googleusercontent.com; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex,nofollow">
-<meta name="theme-color" content="#204070">
-<title>Gestión · Colegio Marina de Chile</title>
+<meta name="theme-color" content="#1e3a68">
+<title>Actividades · Colegio Marina de Chile</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/escudo.png" type="image/png">
 <link rel="apple-touch-icon" href="icons/escudo.png">
@@ -16,17 +16,43 @@
 <link rel="stylesheet" href="css/app.css">
 </head>
 <body>
-<div class="shell">
-  <header class="top">
-    <div class="brand top-day" id="top-day"></div>
-    <nav id="nav" class="nav" aria-label="Secciones"></nav>
-    <div class="tools"><div id="sync" class="sync" role="status"></div><a class="ibtn" href="#config" aria-label="Configuración"><span class="ic"><svg viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg></span></a></div>
-  </header>
-  <div id="banner"></div>
-  <main id="view"></main>
+<div class="g-shell" id="g-shell">
+  <aside class="g-side" aria-label="Menú de Actividades">
+    <div class="g-side__top">
+      <div class="g-side__brand brand">
+        <img src="icons/escudo.png" alt="Escudo Colegio Marina de Chile" class="g-side__logo">
+        <span class="g-side__txt">
+          <b class="g-side__name">Actividades</b>
+          <small class="g-side__sub" id="side-sub">Operación diaria</small>
+        </span>
+      </div>
+      <button type="button" class="g-side__collapse" id="btn-side-col" data-a="side-col" title="Contraer menú a íconos" aria-label="Contraer menú a íconos"></button>
+      <button type="button" class="g-side__toggle" id="btn-side-mob" data-a="side-mob" aria-label="Abrir o cerrar menú"></button>
+    </div>
+    <div class="g-side__body">
+      <nav id="nav" class="g-nav" aria-label="Secciones"></nav>
+      <div class="g-side__user" id="side-user">
+        <div class="g-side__tools">
+          <div id="sync" class="g-sync" role="status"></div>
+          <div id="side-pend"></div>
+        </div>
+        <div id="side-switch" class="g-side__detail"></div>
+        <div id="side-plan-wrap" class="g-side__detail"></div>
+      </div>
+    </div>
+  </aside>
+
+  <div class="g-main">
+    <div class="g-subbar" id="g-subbar">
+      <div class="brand top-day" id="top-day"></div>
+      <div class="tools" id="top-tools"></div>
+    </div>
+    <div id="banner"></div>
+    <main id="view"></main>
+  </div>
 </div>
-<nav id="bnav" class="bnav" aria-label="Secciones"></nav>
-<div id="login" class="login" hidden><div class="card"><img src="icons/escudo.png" alt="Escudo Colegio Marina de Chile" width="64" height="81"><h1>Gestión</h1><p>Plataforma de gestión técnico-pedagógica.<br>Ingresa con tu cuenta institucional autorizada.</p><div id="gbtn"></div><p class="muted sm">El acceso se limita a las cuentas registradas por la Jefatura de UTP.</p></div></div>
+<nav id="bnav" class="bnav" aria-label="Secciones" hidden></nav>
+<div id="login" class="login" hidden><div class="card"><img src="icons/escudo.png" alt="Escudo Colegio Marina de Chile" width="64" height="81"><h1>Actividades</h1><p>Plataforma de actividades, horarios y permisos.<br>Ingresa con tu cuenta institucional autorizada.</p><div id="gbtn"></div><p class="muted sm">El acceso se limita a las cuentas registradas por la Jefatura de UTP.</p></div></div>
 <div id="modal-root"></div>
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 <datalist id="dl-func"></datalist>

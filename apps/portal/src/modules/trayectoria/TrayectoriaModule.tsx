@@ -18,16 +18,16 @@ export default function TrayectoriaModule() {
   if (vista === "v2") return <TrayectoriaV2 onVersionAnterior={() => cambiar("v1")} />;
 
   return (
-    <section className="mch-embed-shell" aria-label="Módulo Trayectoria Escolar">
+    <section className="mch-embed-shell" aria-label="Módulo Libro de Clases">
       <div className="mch-embed-toolbar">
-        <span className="mch-embed-toolbar__status">Trayectoria Escolar · versión anterior</span>
+        <span className="mch-embed-toolbar__status">Libro de Clases · versión anterior</span>
         <div className="mch-embed-toolbar__actions">
-          <button type="button" className="mch-embed-btn" onClick={() => cambiar("v2")}>Volver a Trayectoria v2</button>
+          <button type="button" className="mch-embed-btn" onClick={() => cambiar("v2")}>Volver a Libro de Clases</button>
         </div>
       </div>
       <iframe
         key={user?.email || "anon"}
-        title="Trayectoria Escolar — Colegio Marina de Chile"
+        title="Libro de Clases — Colegio Marina de Chile"
         src="./trayectoria/index.html"
         className="mch-embed-frame"
       />

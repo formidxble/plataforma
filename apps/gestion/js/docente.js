@@ -9,6 +9,70 @@ export function crear(c) {
   ui.pe = ui.pe || { esp: '', fecha: '', sel: [], form: {}, ok: '' };
   ui.sp = ui.sp || { tipo: 'ADMINISTRATIVO', fecha: '', hasta: '', jornada: 'MANANA', motivo: '', mat: {}, subiendo: '' };
 
+  // ---------- puente con Libro de Clases (Trayectoria v2) en el Portal ----------
+  const enPortal = window.parent && window.parent !== window;
+  const trayState = { loading: false, inicio: null, error: '', requested: false };
+  const enviarPortal = msg => { if (enPortal) window.parent.postMessage(msg, window.location.origin); };
+  if (enPortal) {
+    window.addEventListener('message', e => {
+      if (e.origin !== window.location.origin) return;
+      const d = e.data; if (!d || d.type !== 'mch:tray-data') return;
+      trayState.loading = false;
+      if (d.ok && d.inicio) { trayState.inicio = d.inicio; trayState.error = ''; }
+      else if (!d.ok) { trayState.error = d.error || 'No se pudo cargar Libro de Clases'; }
+      c.redibujar && c.redibujar();
+    });
+  }
+  const pedirTray = force => {
+    if (!enPortal) return;
+    if (trayState.loading && !force) return;
+    trayState.loading = true; trayState.requested = true;
+    enviarPortal({ type: force ? 'mch:tray-reload' : 'mch:tray-load' });
+  };
+  const trayPendientes = () => (trayState.inicio && Array.isArray(trayState.inicio.pendientes)) ? trayState.inicio.pendientes.length : 0;
+
+  function vInicioTray() {
+    if (!enPortal) {
+      return head('Inicio y pendientes', 'Libro de Clases · acuerdos y registros recientes', `<a class="btn dark sm" href="../#/trayectoria" target="_top">${ic('book')} Abrir Libro de Clases</a>`) + selectorVerComo() +
+        `<div class="card empty"><h2>Abre esta sección desde la Plataforma</h2><p>Los pendientes de Libro de Clases se sincronizan cuando entras a través del portal institucional.</p><a class="btn dark" href="../#/trayectoria" target="_top">Ir a Libro de Clases</a></div>`;
+    }
+    if (!trayState.requested) pedirTray(false);
+    const ini = trayState.inicio;
+    const accs = `<button class="btn sm" data-a="tray-recargar">Actualizar</button><button class="btn dark sm" data-a="ir-libro" data-sub="">${ic('book')} Abrir Libro de Clases</button>`;
+    if (!ini) {
+      if (trayState.error) {
+        return head('Inicio y pendientes', 'Libro de Clases', accs) + selectorVerComo() +
+          `<div class="card empty"><h2>No se pudo cargar Libro de Clases</h2><p class="muted">${esc(trayState.error)}</p><button class="btn dark" data-a="tray-recargar">Reintentar</button></div>`;
+      }
+      return head('Inicio y pendientes', 'Libro de Clases', accs) + selectorVerComo() +
+        `<div class="card empty"><p class="muted">Cargando acuerdos pendientes y últimos registros desde Libro de Clases…</p></div>`;
+    }
+    const hoyIso = L.hoy(), pends = Array.isArray(ini.pendientes) ? ini.pendientes : [], recs = Array.isArray(ini.recientes) ? ini.recientes : [];
+    const tipos = ini.tipos || {}, ests = ini.estudiantes || [];
+    const nombreEst = id => (ests.find(s => s.id === id) || {}).nombre || 'Estudiante';
+    const conteo30 = ini.conteo30 || {};
+    const total30 = Object.values(conteo30).reduce((a, b) => a + Number(b || 0), 0);
+    const vencidos = pends.filter(p => p.plazo && p.plazo < hoyIso).length;
+    const primerNom = (ini.yo && ini.yo.nombre) ? String(ini.yo.nombre).split(' ')[0] : '';
+    const sub = [ini.yo && ini.yo.perfilNombre, ini.yo && ini.yo.todos ? 'todos los cursos' : (ini.yo && ini.yo.cursos && ini.yo.cursos.length ? ini.yo.cursos.map(x => x.curso).join(', ') : '')].filter(Boolean).join(' · ');
+    return head(primerNom ? `Hola, ${esc(primerNom)}` : 'Inicio y pendientes', esc(sub || 'Libro de Clases · acuerdos y registros'), accs) + selectorVerComo() + `
+      <div class="grid3">
+        <div class="card"><span class="muted sm">Acuerdos pendientes</span><div class="big">${pends.length}</div><div class="kf">${vencidos ? `<span style="color:#be123c;font-weight:600">${vencidos} con plazo vencido</span>` : 'Sin plazos vencidos'}</div></div>
+        <div class="card"><span class="muted sm">Registros (30 días)</span><div class="big">${total30}</div><div class="kf">${esc(['atraso', 'inasistencia', 'anotacion_neg'].filter(t => tipos[t]).map(t => `${conteo30[t] || 0} ${String(tipos[t].nombre || t).toLowerCase()}`).join(' · '))}</div></div>
+        <div class="card"><span class="muted sm">Accesos rápidos</span><div class="row" style="margin-top:10px"><a class="btn sm" href="#mi-dia">${ic('home')} Mi día</a><a class="btn sm" href="#pedir">${ic('pin')} Pedir espacio</a><button class="btn sm dark" data-a="ir-libro" data-sub="cursos">${ic('book')} Cursos</button></div></div>
+      </div>
+      <div class="grid2">
+        <div class="card">
+          <div class="ch"><h3>${ic('check')} Acuerdos pendientes</h3><span class="tag ${pends.length ? 'amber' : 'green'}">${pends.length}</span></div>
+          ${pends.length ? `<ul class="dc-tray-list">${pends.map(p => `<li class="dc-tray-it ${p.plazo && p.plazo < hoyIso ? 'is-venc' : ''}"><button type="button" class="dc-tray-chk" data-a="tray-acuerdo" data-id="${esc(p.registroId)}" data-idx="${esc(p.indice)}" title="Marcar acuerdo como cumplido" aria-label="Marcar como cumplido"></button><div class="grow"><div>${esc(p.texto)}</div><small class="muted"><button type="button" class="dc-tray-lnk" data-a="ir-libro" data-sub="estudiante/${esc(encodeURIComponent(p.estudianteId))}">${esc(nombreEst(p.estudianteId))}</button> · ${esc((tipos[p.tipo] || {}).nombre || p.tipo)} · ${esc(L.fechaCorta(p.fecha))}${p.plazo ? ` · plazo ${esc(L.fechaCorta(p.plazo))}` : ''}</small></div></li>`).join('')}</ul>` : '<div class="okbox">' + ic('check') + '<p>No tienes acuerdos pendientes.</p></div>'}
+        </div>
+        <div class="card">
+          <div class="ch"><h3>${ic('doc')} Últimos registros</h3><button class="btn sm" data-a="ir-libro" data-sub="">Ver todo</button></div>
+          ${recs.length ? `<ul class="dc-tray-list">${recs.slice(0, 6).map(r => `<li class="dc-tray-it"><div class="grow"><div><strong>${esc((tipos[r.tipo] || {}).nombre || r.tipo)}</strong>${r.estudianteIds && r.estudianteIds[0] ? ` · <button type="button" class="dc-tray-lnk" data-a="ir-libro" data-sub="estudiante/${esc(encodeURIComponent(r.estudianteIds[0]))}">${esc(nombreEst(r.estudianteIds[0]))}</button>` : ''}</div><small class="muted">${esc(L.fechaCorta(r.fecha))}${r.resumen ? ' · ' + esc(String(r.resumen).slice(0, 90)) : ''}</small></div></li>`).join('')}</ul>` : '<p class="muted sm">Aún no hay registros recientes.</p>'}
+        </div>
+      </div>`;
+  }
+
   // ---------- quién soy ----------
   const miId = () => {
     if (S.estado.rol === 'docente') return S.estado.yo || '';
@@ -168,6 +232,19 @@ export function crear(c) {
 
   // ---------- acciones ----------
   const acciones = {
+    'tray-recargar': () => { pedirTray(true); toast('Actualizando Libro de Clases…', 'ok'); },
+    'tray-acuerdo': el => {
+      if (!enPortal) return;
+      trayState.loading = true;
+      enviarPortal({ type: 'mch:tray-acuerdo', registroId: el.dataset.id, indice: Number(el.dataset.idx) });
+      toast('Marcando acuerdo como cumplido…', 'ok');
+    },
+    'ir-libro': el => {
+      const sub = el.dataset.sub || '';
+      const hash = sub ? `#/trayectoria/${sub}` : '#/trayectoria';
+      if (enPortal) enviarPortal({ type: 'mch:navigate-app', hash });
+      else window.top.location.href = `../${hash}`;
+    },
     'sp-quitar': el => { const m = ui.sp.mat[el.dataset.k]; if (m && m.a) m.a.splice(+el.dataset.i, 1); },
     'sp-retirar': el => {
       const id = el.dataset.id; if (ui.sp.conf !== id) { ui.sp.conf = id; clearTimeout(ui.sp.tConf); ui.sp.tConf = setTimeout(() => { ui.sp.conf = ''; c.redibujar && c.redibujar(); }, 4000); return; }
@@ -215,5 +292,5 @@ export function crear(c) {
     if (d.spm) { const m = ui.sp.mat[d.spm] = ui.sp.mat[d.spm] || {}; m[d.k] = el.value; const box = el.closest('.sp-b'); if (box) { box.classList.toggle('ok', tieneMat(m)); const t = document.querySelector('.sp-h4 .tag'), n = document.querySelectorAll('.sp-b').length, k = document.querySelectorAll('.sp-b.ok').length; if (t) { t.textContent = k + '/' + n; t.className = 'tag ' + (k === n ? 'green' : 'amber'); } } return false; }
     if (d.sp) { ui.sp[d.sp] = el.value; ui.sp.dupOk = ''; return d.sp !== 'motivo'; }
     if (d.pe) { ui.pe.form = ui.pe.form || {}; ui.pe.form[el.dataset.pe] = el.value; ui.pe.aviso = null; return el.dataset.pe === 'curso'; } return false; };
-  return { vistas: { 'mi-dia': vMiDia, 'mi-semana': vMiSemana, pedir: vPedir, permisos: vPermisos }, acciones, alEscribir, miId };
+  return { vistas: { 'inicio-tray': vInicioTray, 'mi-dia': vMiDia, 'mi-semana': vMiSemana, pedir: vPedir, permisos: vPermisos }, acciones, alEscribir, miId, trayPendientes, pedirTray };
 }

@@ -40,22 +40,22 @@ export function SplashLogin({
           <p className="mch-splash__kicker">{schoolName}</p>
           <h1 className="mch-splash__title">Plataforma Institucional</h1>
           <p className="mch-splash__sub">
-            Gestión diaria, planificación docente y trayectoria escolar en un solo lugar.
+            Actividades diarias, clases y material docente, y libro de clases en un solo lugar.
           </p>
         </div>
 
         <ul className="mch-splash__modules" aria-label="Módulos integrados">
           <li>
             <CalendarDays size={15} />
-            <span>Gestión y Hoy</span>
+            <span>Actividades</span>
           </li>
           <li>
             <BookOpen size={15} />
-            <span>Banco de Material</span>
+            <span>Clases y Material</span>
           </li>
           <li>
             <GraduationCap size={15} />
-            <span>Trayectoria Escolar</span>
+            <span>Libro de Clases</span>
           </li>
         </ul>
 

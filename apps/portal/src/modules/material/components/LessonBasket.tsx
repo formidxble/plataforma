@@ -10,6 +10,7 @@ interface LessonBasketProps {
   onRemoveItem: (materialId: string) => void;
   onClearAll: () => void;
   onCopyText: (text: string, label: string) => void;
+  onExploreBank?: () => void;
 }
 
 const MOMENTS: Array<{ id: LessonMoment; title: string; subtitle: string }> = [
@@ -26,6 +27,7 @@ export default function LessonBasket({
   onRemoveItem,
   onClearAll,
   onCopyText,
+  onExploreBank,
 }: LessonBasketProps) {
   const matById = useMemo(() => {
     const map = new Map<string, MaterialItem>();
@@ -221,9 +223,19 @@ export default function LessonBasket({
             Tu bandeja de planificación está vacía
           </h2>
           <p style={{ margin: 0, fontSize: 13 }}>
-            Mientras exploras el <strong>Planificador</strong> o el <strong>Buscador Rápido</strong>, haz clic en{" "}
+            Mientras exploras el <strong>Banco Docente</strong> o el <strong>Buscador Global</strong>, haz clic en{" "}
             <strong>"Planificar"</strong> en cualquier guía, presentación, lectura o prueba para armar tu clase aquí (se guarda automáticamente en tu navegador).
           </p>
+          {onExploreBank && (
+            <button
+              type="button"
+              className="btn btn-primary"
+              style={{ marginTop: 16 }}
+              onClick={onExploreBank}
+            >
+              Explorar Banco Docente
+            </button>
+          )}
         </div>
       ) : (
         <>
