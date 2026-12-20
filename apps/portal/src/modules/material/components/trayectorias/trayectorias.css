@@ -50,7 +50,7 @@
 }
 
 .trayectorias-scope .serif {
-  font-family: "Fraunces", Georgia, serif;
+  font-family: var(--mch-font, system-ui, sans-serif);
 }
 
 .trayectorias-subnav {
@@ -137,7 +137,7 @@
 }
 
 .trayectorias-scope .hero-head h1 {
-  font-family: "Fraunces", Georgia, serif;
+  font-family: var(--mch-font, system-ui, sans-serif);
   margin: 0;
   font-size: 26px;
   font-weight: 700;
@@ -673,7 +673,7 @@
 }
 
 .trayectorias-scope .ladder-step-grade {
-  font-family: "Fraunces", Georgia, serif;
+  font-family: var(--mch-font, system-ui, sans-serif);
   font-size: 17px;
   font-weight: 700;
   color: var(--ink-950);

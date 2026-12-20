@@ -4,22 +4,24 @@
    ========================================================================== */
 
 :root {
-  --navy-950: #0d1f3a;
-  --navy-900: #13294b;
-  --navy-800: #1c3d6e;
-  --navy-700: #25518e;
-  --navy-100: #e7effa;
+  /* Colores y medidas de la marca común (/marca/mch.css), compartida con Gestión y Trayectoria.
+     El segundo valor es el respaldo si el archivo de marca no carga. */
+  --navy-950: var(--mch-navy-3, #152b4f);
+  --navy-900: var(--mch-navy, #1e3a68);
+  --navy-800: var(--mch-navy, #1e3a68);
+  --navy-700: var(--mch-navy-2, #2d4f85);
+  --navy-100: #eaf0f8;
   --navy-50: #f3f7fc;
 
-  --canvas: #f7f6f2;
-  --surface: #ffffff;
-  --surface-warm: #faf9f6;
-  --border: #e3e1da;
-  --border-strong: #cdc9be;
+  --canvas: var(--mch-bg, #f8fafc);
+  --surface: var(--mch-card, #ffffff);
+  --surface-warm: var(--mch-soft, #f1f5f9);
+  --border: var(--mch-line, #e5e9f0);
+  --border-strong: var(--mch-line-strong, #cbd5e1);
 
-  --ink-900: #152236;
-  --ink-700: #3d4f66;
-  --ink-500: #66778c;
+  --ink-900: var(--mch-text, #0f172a);
+  --ink-700: #334155;
+  --ink-500: var(--mch-mut, #64748b);
 
   --pdf-bg: #fef2f2;
   --pdf-fg: #b91c1c;
@@ -37,24 +39,24 @@
   --xls-fg: #047857;
   --xls-bd: #a7f3d0;
 
-  --ok-bg: #e6f6f3;
-  --ok-fg: #0f766e;
-  --ok-bd: #99d8cd;
+  --ok-bg: var(--mch-ok-bg, #f0fdf4);
+  --ok-fg: var(--mch-ok, #15803d);
+  --ok-bd: var(--mch-ok-bd, #bbf7d0);
 
-  --warn-bg: #fef5e7;
-  --warn-fg: #b45309;
-  --warn-bd: #f3d19e;
+  --warn-bg: var(--mch-warn-bg, #fffbeb);
+  --warn-fg: var(--mch-warn, #b45309);
+  --warn-bd: var(--mch-warn-bd, #fde68a);
 
-  --err-bg: #fdeeee;
-  --err-fg: #b91c1c;
-  --err-bd: #f5c2c2;
+  --err-bg: var(--mch-err-bg, #fff1f2);
+  --err-fg: var(--mch-err, #e11d48);
+  --err-bd: var(--mch-err-bd, #fecdd3);
 
-  --radius-sm: 7px;
+  --radius-sm: var(--mch-r-ctl, 9px);
   --radius-md: 11px;
-  --radius-lg: 15px;
-  --shadow-xs: 0 1px 2px rgba(13, 31, 58, 0.05);
-  --shadow-sm: 0 3px 10px rgba(13, 31, 58, 0.06);
-  --shadow-lg: 0 20px 50px rgba(13, 31, 58, 0.22);
+  --radius-lg: var(--mch-r-card, 14px);
+  --shadow-xs: var(--mch-sh, 0 1px 2px rgba(15, 23, 42, 0.04));
+  --shadow-sm: 0 3px 10px rgba(15, 23, 42, 0.06);
+  --shadow-lg: 0 20px 50px rgba(15, 23, 42, 0.22);
 }
 
 *,
@@ -69,14 +71,14 @@ body {
   padding: 0;
   background: var(--canvas);
   color: var(--ink-900);
-  font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  font-size: 14px;
+  font-family: var(--mch-font, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, system-ui, sans-serif);
+  font-size: var(--mch-fs, 14px);
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
 }
 
 .mono {
-  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
 .tabular {
@@ -1582,9 +1584,9 @@ a:hover {
 .segmented {
   display: inline-flex;
   align-items: center;
-  background: #eceae3;
+  background: var(--mch-seg, #e9eef5);
   padding: 3px;
-  border-radius: 10px;
+  border-radius: var(--mch-r-seg, 10px);
   gap: 2px;
   flex-wrap: wrap;
 }
@@ -1757,6 +1759,60 @@ a:hover {
   cursor: pointer;
   user-select: none;
 }
+
+/* ==========================================================================
+   Marca común de la plataforma (modelo: Gestión)
+   Barra superior clara con línea dorada, pestañas tipo pastilla, controles de 36 px.
+   ========================================================================== */
+.topbar {
+  background: var(--canvas);
+  color: var(--navy-900);
+  border-bottom: 3px solid var(--mch-gold, #eab308);
+}
+.topbar-inner { min-height: 56px; }
+.brand-mark {
+  width: 34px; height: 34px; border-radius: 9px; padding: 2px;
+  background: #ffffff; border: 1px solid var(--border);
+}
+.brand-mark img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.brand-title { font-size: 16px; color: var(--navy-900); }
+.brand-sub { color: var(--ink-500); }
+.nav-tab {
+  color: var(--navy-900);
+  border-radius: var(--mch-r-pill, 999px);
+  padding: 7px 14px;
+  font-size: 13.5px;
+}
+.nav-tab:hover { background: rgba(30, 58, 104, 0.08); color: var(--navy-900); }
+.nav-tab.active { background: var(--navy-900); color: #ffffff; font-weight: 600; }
+.nav-pill-count { background: var(--mch-gold, #eab308); color: var(--navy-950); }
+.nav-tab.active .nav-pill-count { background: var(--mch-gold, #eab308); }
+.topbar-link {
+  min-height: var(--mch-h-ibtn, 34px);
+  border-radius: var(--mch-r-ctl, 9px);
+  background: #ffffff;
+  border: 1px solid rgba(30, 58, 104, 0.18);
+  color: var(--navy-900);
+  font-size: 13px;
+}
+.topbar-link:hover { background: var(--mch-hover, #e2e8f0); }
+
+.btn {
+  min-height: var(--mch-h-btn, 36px);
+  padding: 7px 14px;
+  font-size: var(--mch-fs-sm, 13px);
+  font-weight: 500;
+  border-color: var(--border);
+}
+.btn:hover:not(:disabled) { background: var(--surface-warm); border-color: var(--border-strong); }
+.btn-primary { font-weight: 600; }
+.btn-primary:hover:not(:disabled) { background: var(--navy-950); border-color: var(--navy-950); }
+.btn-sm { min-height: var(--mch-h-btn-sm, 32px); padding: 5px 11px; font-size: 12.5px; }
+.input, .select { min-height: var(--mch-h-input, 38px); }
+.input:focus, .select:focus, .textarea:focus { box-shadow: var(--mch-focus, 0 0 0 3px rgba(30, 58, 104, 0.12)); }
+.section-head h1 { font-size: 24px; font-weight: 650; letter-spacing: -0.025em; color: var(--navy-900); }
+.segmented-btn { border-radius: 7px; font-weight: 500; color: var(--ink-500); }
+.segmented-btn.active { color: var(--navy-900); font-weight: 600; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08); }
 
 /* Responsive */
 @media (max-width: 1180px) {

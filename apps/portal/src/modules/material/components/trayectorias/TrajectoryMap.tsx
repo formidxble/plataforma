@@ -573,7 +573,7 @@ export default function TrajectoryMap({
                     fontSize={10.5}
                     fontWeight={700}
                     fill="#3a4d68"
-                    fontFamily="JetBrains Mono, monospace"
+                    fontFamily="ui-monospace, Menlo, monospace"
                   >
                     {ch.count} OA
                   </text>
@@ -695,7 +695,7 @@ export default function TrajectoryMap({
                         y={18.5}
                         fontSize={11.5}
                         fontWeight={800}
-                        fontFamily="JetBrains Mono, monospace"
+                        fontFamily="ui-monospace, Menlo, monospace"
                         fill={isSelected ? "#ffffff" : "#0c1b33"}
                       >
                         {oa.oa}
@@ -767,7 +767,7 @@ export default function TrajectoryMap({
                       y={18}
                       fontSize={11.5}
                       fontWeight={800}
-                      fontFamily="JetBrains Mono, monospace"
+                      fontFamily="ui-monospace, Menlo, monospace"
                       fill={isSelected ? "#93c5fd" : "#1c3d6e"}
                     >
                       {ind.code}
@@ -778,7 +778,7 @@ export default function TrajectoryMap({
                       textAnchor="end"
                       fontSize={10}
                       fontWeight={700}
-                      fontFamily="JetBrains Mono, monospace"
+                      fontFamily="ui-monospace, Menlo, monospace"
                       fill={isSelected ? "#5eead4" : "#0e6f67"}
                     >
                       {oaCount} OA

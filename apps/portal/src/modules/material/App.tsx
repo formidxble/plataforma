@@ -416,7 +416,7 @@ export default function App() {
       <header className="topbar">
         <div className="topbar-inner">
           <div className="brand">
-            <div className="brand-mark">CMC</div>
+            <div className="brand-mark"><img src="./escudo.png" alt="" /></div>
             <div>
               <div className="brand-title">Banco Docente</div>
               <div className="brand-sub">Colegio Marina de Chile · Kínder a 4° Medio</div>

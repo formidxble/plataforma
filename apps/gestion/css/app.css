@@ -575,15 +575,18 @@ h4.cob-g.g-celeste { color: #0b5d75; }
 @media (max-width: 760px) { .sem-opc { margin: 0 2px 12px; } .semana.crono .wk-cell.fila-crono { min-height: 0; } }
 
 /* ===== Estética Editorial Institucional (limpia, sobria y de alta densidad) ===== */
+/* Los valores vienen de la marca común (/marca/mch.css), compartida con Trayectoria y Banco de Material.
+   El segundo valor es el respaldo si Gestión se abre sola. */
 :root {
-  --navy: #1e3a68; --navy-2: #2d4f85; --navy-3: #152b4f;
-  --gold: #eab308; --gold-soft: #fef9e7; --sky: #cbd5e1;
-  --bg: #f8fafc; --card: #ffffff; --ink: var(--navy); --text: #0f172a; --mut: #64748b;
-  --line: #e5e9f0; --soft: #f1f5f9;
-  --green: #15803d; --blue: #1d4ed8; --pink: #e11d48; --amber: #b45309; --violet: #6d28d9; --cyan: #0e7490; --gray: #64748b;
-  --r: 14px; --sh: 0 1px 2px rgba(15, 23, 42, .04);
+  --navy: var(--mch-navy, #1e3a68); --navy-2: var(--mch-navy-2, #2d4f85); --navy-3: var(--mch-navy-3, #152b4f);
+  --gold: var(--mch-gold, #eab308); --gold-soft: var(--mch-gold-soft, #fef9e7); --sky: var(--mch-line-strong, #cbd5e1);
+  --bg: var(--mch-bg, #f8fafc); --card: var(--mch-card, #ffffff); --ink: var(--navy); --text: var(--mch-text, #0f172a); --mut: var(--mch-mut, #64748b);
+  --line: var(--mch-line, #e5e9f0); --soft: var(--mch-soft, #f1f5f9);
+  --green: var(--mch-ok, #15803d); --blue: var(--mch-info, #1d4ed8); --pink: var(--mch-err, #e11d48); --amber: var(--mch-warn, #b45309); --violet: #6d28d9; --cyan: #0e7490; --gray: #64748b;
+  --r: var(--mch-r-card, 14px); --sh: var(--mch-sh, 0 1px 2px rgba(15, 23, 42, .04));
+  --font: var(--mch-font, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, system-ui, sans-serif);
 }
-body { font-size: 14px; }
+body { font-size: var(--mch-fs, 14px); }
 h1 { font-size: 24px; font-weight: 650; letter-spacing: -.025em; }
 h2 { font-size: 19px; font-weight: 600; }
 h3, .card .ch h3, .card > h3 { font-size: 13px; font-weight: 650; color: var(--mut); text-transform: uppercase; letter-spacing: .04em; }
@@ -643,7 +646,7 @@ h3, .card .ch h3, .card > h3 { font-size: 13px; font-weight: 650; color: var(--m
 .vbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
 .vbar > .pills { margin: 0; }
 .pills.sec {
-  display: inline-flex; background: #e9eef5; padding: 3px; border-radius: 10px; gap: 2px; margin-bottom: 12px;
+  display: inline-flex; background: var(--mch-seg, #e9eef5); padding: 3px; border-radius: var(--mch-r-seg, 10px); gap: 2px; margin-bottom: 12px;
 }
 .vbar .pills.sec { margin-bottom: 0; }
 .pills.sec .pill {
@@ -659,17 +662,17 @@ h3, .card .ch h3, .card > h3 { font-size: 13px; font-weight: 650; color: var(--m
 .ch-meta { font-size: 12.5px; font-weight: 500; color: var(--mut); margin-left: 6px; font-variant-numeric: tabular-nums; }
 .row.sm0 { gap: 6px; align-items: center; }
 
-.btn { border-radius: 9px; min-height: 36px; padding: 7px 14px; font-size: 13px; background: #fff; border-color: var(--line); }
+.btn { border-radius: var(--mch-r-ctl, 9px); min-height: var(--mch-h-btn, 36px); padding: 7px 14px; font-size: var(--mch-fs-sm, 13px); background: #fff; border-color: var(--line); }
 .btn:hover { background: var(--soft); }
 .btn.dark { background: var(--navy); border-color: var(--navy); color: #fff; }
 .btn.dark:hover { background: var(--navy-3); }
-.btn.sm { min-height: 32px; padding: 5px 11px; font-size: 12.5px; }
+.btn.sm { min-height: var(--mch-h-btn-sm, 32px); padding: 5px 11px; font-size: 12.5px; }
 .btn .ic { width: 15px; height: 15px; }
 .pill { padding: 7px 13px; font-size: 13px; background: #fff; }
 .pill.sm { padding: 5px 11px; font-size: 12.5px; }
-input, select, textarea { border-radius: 9px; min-height: 38px; padding: 8px 12px; background: #fff; }
-input:focus, select:focus, textarea:focus { border-color: var(--navy); box-shadow: 0 0 0 3px rgba(30, 58, 104, .1); }
-.modal { border-radius: 18px; }
+input, select, textarea { border-radius: var(--mch-r-ctl, 9px); min-height: var(--mch-h-input, 38px); padding: 8px 12px; background: #fff; }
+input:focus, select:focus, textarea:focus { border-color: var(--navy); box-shadow: var(--mch-focus, 0 0 0 3px rgba(30, 58, 104, .1)); }
+.modal { border-radius: var(--mch-r-modal, 18px); }
 .tag { font-size: 11.5px; font-weight: 600; padding: 2px 9px; border: 1px solid transparent; }
 .tag.pink { background: #fff1f2; color: #e11d48; border-color: #fecdd3; }
 .tag.green { background: #f0fdf4; color: #15803d; border-color: #bbf7d0; }

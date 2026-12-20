@@ -5,24 +5,24 @@
 
 :root {
   --ink-950: #0c1b33;
-  --ink-900: #14253f;
+  --ink-900: var(--mch-text, #0f172a);
   --ink-700: #3a4d68;
-  --ink-500: #64758d;
+  --ink-500: var(--mch-mut, #64748b);
   --ink-400: #8796ab;
 
-  --navy-950: #0d1f3a;
-  --navy-900: #13294b;
-  --navy-800: #1c3d6e;
-  --navy-700: #25518e;
+  --navy-950: var(--mch-navy-3, #152b4f);
+  --navy-900: var(--mch-navy, #1e3a68);
+  --navy-800: var(--mch-navy, #1e3a68);
+  --navy-700: var(--mch-navy-2, #2d4f85);
   --navy-100: #e6effa;
   --navy-50: #f2f6fc;
 
-  --paper: #f6f4ee;
-  --paper-deep: #ece9e0;
+  --paper: var(--mch-bg, #f8fafc);
+  --paper-deep: var(--mch-seg, #e9eef5);
   --surface: #ffffff;
-  --surface-warm: #faf9f5;
-  --border: #dfddd4;
-  --border-strong: #c8c4b7;
+  --surface-warm: var(--mch-soft, #f1f5f9);
+  --border: var(--mch-line, #e5e9f0);
+  --border-strong: var(--mch-line-strong, #cbd5e1);
 
   /* Niveles de desempeño SIMCE */
   --insuf-bg: #fdf1f1;
@@ -41,9 +41,9 @@
   --adv-fg: #3730a3;
   --adv-bd: #c5cdfa;
 
-  --radius-sm: 8px;
+  --radius-sm: var(--mch-r-ctl, 9px);
   --radius-md: 12px;
-  --radius-lg: 16px;
+  --radius-lg: var(--mch-r-card, 14px);
   --shadow-xs: 0 1px 2px rgba(12, 27, 51, 0.05);
   --shadow-sm: 0 4px 14px rgba(12, 27, 51, 0.06);
   --shadow-md: 0 12px 30px rgba(12, 27, 51, 0.1);
@@ -61,18 +61,18 @@ body {
   padding: 0;
   background: var(--paper);
   color: var(--ink-900);
-  font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-family: var(--mch-font, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, system-ui, sans-serif);
   font-size: 14px;
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
 }
 
 .serif {
-  font-family: "Fraunces", Georgia, serif;
+  font-family: var(--mch-font, system-ui, sans-serif);
 }
 
 .mono {
-  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
 .tabular {
@@ -129,7 +129,7 @@ a:hover {
 }
 
 .brand-title {
-  font-family: "Fraunces", Georgia, serif;
+  font-family: var(--mch-font, system-ui, sans-serif);
   font-size: 17px;
   font-weight: 700;
   letter-spacing: -0.01em;
@@ -219,7 +219,7 @@ a:hover {
 }
 
 .hero-head h1 {
-  font-family: "Fraunces", Georgia, serif;
+  font-family: var(--mch-font, system-ui, sans-serif);
   margin: 0;
   font-size: 26px;
   font-weight: 700;
@@ -755,7 +755,7 @@ a:hover {
 }
 
 .ladder-step-grade {
-  font-family: "Fraunces", Georgia, serif;
+  font-family: var(--mch-font, system-ui, sans-serif);
   font-size: 17px;
   font-weight: 700;
   color: var(--ink-950);
@@ -1643,3 +1643,16 @@ a:hover {
     max-width: 100%;
   }
 }
+
+/* ==========================================================================
+   Marca común de la plataforma (modelo: Gestión): barra clara con línea dorada
+   ========================================================================== */
+.topbar { background: var(--paper); color: var(--navy-900); border-bottom: 3px solid var(--mch-gold, #eab308); }
+.brand-mark { background: var(--navy-900); border-color: var(--navy-900); color: #ffffff; }
+.brand-title { color: var(--navy-900); }
+.brand-sub { color: var(--ink-500); }
+.nav-tab { color: var(--navy-900); border-radius: var(--mch-r-pill, 999px); }
+.nav-tab:hover { background: rgba(30, 58, 104, 0.08); color: var(--navy-900); }
+.nav-tab.active { background: var(--navy-900); color: #ffffff; font-weight: 600; }
+.topbar-link { background: #ffffff; border: 1px solid rgba(30, 58, 104, 0.18); color: var(--navy-900); border-radius: var(--mch-r-ctl, 9px); }
+.topbar-link:hover { background: var(--mch-hover, #e2e8f0); }

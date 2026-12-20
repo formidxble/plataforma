@@ -1,0 +1,57 @@
+/*
+ * Marca común de la Plataforma del Colegio Marina de Chile (Gestión, Banco de Material y Trayectoria).
+ * Única fuente de colores, tipografía, radios y alturas. El modelo es el diseño de Gestión:
+ * fondo claro, tarjetas blancas con borde fino, controles de 36 px con radio 9,
+ * azul marino para la acción principal y dorado solo como acento (línea bajo la barra, avisos).
+ *
+ * Cada app usa estas variables con un valor de respaldo igual al de aquí, así sigue viéndose bien
+ * si se abre sola (sin la plataforma). Cambiar un valor aquí lo cambia en las tres.
+ */
+:root {
+  /* Colores institucionales (escudo y sitio del colegio), en el tono sobrio de Gestión */
+  --mch-navy: #1e3a68;
+  --mch-navy-2: #2d4f85;
+  --mch-navy-3: #152b4f;
+  --mch-gold: #eab308;
+  --mch-gold-soft: #fef9e7;
+
+  /* Superficies y texto */
+  --mch-bg: #f8fafc;
+  --mch-card: #ffffff;
+  --mch-soft: #f1f5f9;
+  --mch-seg: #e9eef5;
+  --mch-hover: #e2e8f0;
+  --mch-line: #e5e9f0;
+  --mch-line-strong: #cbd5e1;
+  --mch-text: #0f172a;
+  --mch-mut: #64748b;
+
+  /* Estados: fondo suave, texto y borde */
+  --mch-ok: #15803d;   --mch-ok-bg: #f0fdf4;   --mch-ok-bd: #bbf7d0;
+  --mch-warn: #b45309; --mch-warn-bg: #fffbeb; --mch-warn-bd: #fde68a;
+  --mch-err: #e11d48;  --mch-err-bg: #fff1f2;  --mch-err-bd: #fecdd3;
+  --mch-info: #1d4ed8; --mch-info-bg: #eff6ff; --mch-info-bd: #bfdbfe;
+  --mch-danger: #d21f5e;
+
+  /* Tipografía del sistema (la misma en Mac, Windows, Android e iPhone, sin descargar fuentes) */
+  --mch-font: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro Display', 'Google Sans Text', 'Google Sans', 'Segoe UI Variable Text', 'Segoe UI', Roboto, 'Helvetica Neue', system-ui, sans-serif;
+  --mch-fs: 14px;
+  --mch-fs-sm: 13px;
+
+  /* Formas y medidas */
+  --mch-r-card: 14px;
+  --mch-r-ctl: 9px;
+  --mch-r-modal: 18px;
+  --mch-r-seg: 10px;
+  --mch-r-pill: 999px;
+  --mch-h-btn: 36px;
+  --mch-h-btn-sm: 32px;
+  --mch-h-input: 38px;
+  --mch-h-ibtn: 34px;
+  --mch-sh: 0 1px 2px rgba(15, 23, 42, .04);
+  --mch-sh-modal: 0 30px 80px rgba(0, 0, 0, .25);
+  --mch-focus: 0 0 0 3px rgba(30, 58, 104, .12);
+}
+@media (max-width: 760px) {
+  :root { --mch-h-btn: 40px; --mch-h-btn-sm: 34px; --mch-h-input: 42px; }
+}
