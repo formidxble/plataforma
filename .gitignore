@@ -6,6 +6,8 @@ apps/*/dist/
 .env
 .env.local
 .clasp.json
+packages/core-gas/.build/
+packages/core-gas/.gas-targets.local.json
 real/
 *.bak
 __pycache__/

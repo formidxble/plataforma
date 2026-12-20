@@ -1,0 +1,14 @@
+{
+  "api-material": {
+    "scriptId": "PEGA_AQUI_EL_SCRIPT_ID_DE_PLANIFICACIONES_2026",
+    "deploymentId": "AKfycbyENCYhXvWtz2Z2aQZbxqV4AlrNf52rX_itVh4rbKse-3OD9nu3f54csSgH0-HwpnuTVQ"
+  },
+  "api-gestion": {
+    "scriptId": "PEGA_AQUI_EL_SCRIPT_ID_DE_GESTION_2026",
+    "deploymentId": "AKfycbxuo1Bf2W3kJU2t0jy6gva9avgCwy2oXXP0rnxvE93JTf03S1p_nW6ZkpYWhH2YgVI"
+  },
+  "api-trayectoria": {
+    "scriptId": "PEGA_AQUI_EL_SCRIPT_ID_DE_REGISTROS_2026",
+    "deploymentId": "AKfycbzE0BqEzrVc4HYUiL4M4xcwIF2XnfC67bYlzldHxt-OHoA7D6N2HoNcGO9cHm3VgYLEPw"
+  }
+}

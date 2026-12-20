@@ -14,6 +14,9 @@
     "build:portal": "npm --workspace=@mch/portal run build",
     "build:trayectorias": "npm --prefix apps/trayectorias-simce run build",
     "build:all": "npm run build:portal && npm run build:trayectorias && rm -rf dist && mkdir -p dist/trayectorias dist/gestion dist/trayectoria && cp -R apps/portal/dist/. dist/ && cp -R apps/trayectorias-simce/dist/. dist/trayectorias/ && cp -R apps/gestion/. dist/gestion/ && cp -R apps/trayectoria/. dist/trayectoria/",
+    "gas:login": "npx --yes @google/clasp login",
+    "gas:build": "node scripts/deploy-gas.mjs build",
+    "gas:deploy": "node scripts/deploy-gas.mjs deploy",
     "preview": "npm --workspace=@mch/portal run preview"
   }
 }
