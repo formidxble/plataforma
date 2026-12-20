@@ -63,7 +63,10 @@ function runClasp(args, cwd) {
 }
 
 // Archivos .gs/.js que este repositorio reemplaza. Cualquier otro archivo remoto detiene la subida.
-const CONOCIDOS = new Set(["Code", "Código", "Codigo", "BaseMaestra", "AuthCore", "SyncCore", "Acciones"].map((n) => n.normalize("NFC")));
+const CONOCIDOS = new Set(
+  ["Code", "Código", "Codigo", ...Object.values(SPECS).flatMap((s) => [...s.shared, ...(s.extra || [])].map((f) => path.basename(f, ".gs")))]
+    .map((n) => n.normalize("NFC")),
+);
 
 /** Descarga lo que hay hoy en Apps Script, lo guarda como respaldo y conserva sus .html y su manifiesto. */
 function respaldarRemoto(name, scriptId, dir, stamp) {
