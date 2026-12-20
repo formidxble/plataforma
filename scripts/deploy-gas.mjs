@@ -30,6 +30,7 @@ const SPECS = {
   "api-gestion": {
     shared: [],
     entry: "apps/api-gestion/Code.gs",
+    extra: ["apps/api-gestion/ImportarGestionBD.gs"],
   },
   "api-trayectoria": {
     shared: ["BaseMaestra.gs", "AuthCore.gs", "SyncCore.gs"],

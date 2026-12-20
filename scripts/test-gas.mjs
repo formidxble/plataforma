@@ -566,3 +566,87 @@ test("v2: la conversión desde la versión anterior es simulable, completa y no 
   const prot = v2(e, "admin", "ficha", { id: "s2" }).registros.find((r) => r.tipo === "protocolo");
   assert.equal(prot.sensible, true); assert.equal(prot.datos.desarrollo, "Confidencial");
 });
+
+// ===================== Gestión: importación desde Gestión-BD =====================
+function montarGestion({ conMaestra = true } = {}) {
+  const FUNC = ["id", "nombres", "apellidos", "estamento", "cargo", "email", "_rev", "_del", "_por"];
+  const libros = {
+    ORIG: new Libro("ORIG", {
+      "04_Funcionarios": [["id", "nombre", "estamento", "cargo", "email", "_rev", "_del", "_por"],
+        ["F01", "Ana Pérez Soto", "Docente", "Profesora", "ana@andaliensur.cl", "3", "", ""],
+        ["F02", "Bruno Díaz", "Asistente", "Inspector", "bruno@andaliensur.cl", "3", "", ""],
+        ["F09", "Persona Retirada", "Docente", "", "ret@andaliensur.cl", "3", "1", ""]],
+      "06_Cursos": [["id", "orden", "ciclo", "profesor_jefe_id", "_rev", "_del", "_por"], ["1° BÁSICO A", "1", "Primer-Ciclo", "F01", "3", "", ""]],
+      "08_Bloques_Docentes": [["id", "func_id", "dia", "ini", "fin", "tipo", "curso_id", "_rev", "_del", "_por"],
+        ["B1", "F01", "LU", "08:00", "08:45", "CLASE", "1° BÁSICO A", "3", "", ""]],
+      "02_Eventos_Calendario": [["id", "fecha", "titulo", "_rev", "_del", "_por"], ["E1", "2026-03-04", "=Inicio de clases", "3", "", ""]],
+      usuarios: [["email", "rol", "nombre", "func_id"], ["bruno@andaliensur.cl", "editor", "Bruno", "F02"]],
+    }),
+    G: new Libro("G", { usuarios: [["email", "rol", "nombre", "func_id"], ["admin@andaliensur.cl", "admin", "Admin", ""]] }),
+    M: new Libro("M", { "04_Funcionarios": [FUNC, ["F05", "Agregada", "Desde Trayectoria", "", "", "otra@andaliensur.cl", "", "", ""]] }),
+  };
+  const props = { REV: "10", EXTERNO: "1", GESTION_BD_ORIGEN_ID: "ORIG", ...(conMaestra ? { MAESTRA_SHEET_ID: "M" } : {}) };
+  const ctx = vm.createContext({
+    console: { log() {}, error() {} },
+    SpreadsheetApp: { openById: (id) => libros[id], getActiveSpreadsheet: () => libros.G, flush() {} },
+    PropertiesService: { getScriptProperties: () => ({ getProperties: () => ({ ...props }), getProperty: (k) => props[k] ?? null, setProperty: (k, v) => { props[k] = v; }, setProperties: (o) => Object.assign(props, o), deleteProperty: (k) => { delete props[k]; } }) },
+    CacheService: { getScriptCache: () => ({ get: () => null, put() {}, remove() {}, removeAll() {} }) },
+    LockService: { getScriptLock: () => ({ waitLock() {}, tryLock: () => true, releaseLock() {} }) },
+    Logger: { log() {} },
+    Utilities: { getUuid: randomUUID },
+  });
+  ["apps/api-gestion/ImportarGestionBD.gs", "apps/api-gestion/Code.gs"].forEach((f) => vm.runInContext(leer(f), ctx, { filename: f }));
+  const filas = (libro, hoja) => { const [h, ...r] = libros[libro].h[hoja].v; return r.filter((x) => x[0]).map((x) => Object.fromEntries(h.map((c, i) => [c, x[i] ?? ""]))); };
+  return { libros, props, ctx, filas };
+}
+
+test("importación Gestión-BD: la simulación no escribe y avisa si falta Base_Maestra", () => {
+  const g = montarGestion({ conMaestra: false });
+  const antes = JSON.stringify(Object.values(g.libros).map((l) => l.h));
+  const inf = g.ctx.importarGestion_(true);
+  assert.equal(JSON.stringify(Object.values(g.libros).map((l) => l.h)), antes);
+  assert.match(inf, /SIMULACIÓN/); assert.match(inf, /Falta MAESTRA_SHEET_ID/);
+  assert.match(inf, /04_Funcionarios: 2 nuevas/);
+});
+
+test("importación Gestión-BD: nómina y cursos a Base_Maestra, el resto a Gestion_2026, sin tocar el origen", () => {
+  const g = montarGestion();
+  const origen = JSON.stringify(g.libros.ORIG.h);
+  const inf = g.ctx.importarGestion_(false);
+  assert.equal(JSON.stringify(g.libros.ORIG.h), origen, "el origen no se modifica");
+  const f = g.filas("M", "04_Funcionarios");
+  assert.deepEqual(f.map((x) => x.id).sort(), ["F01", "F02", "F05"], "agrega, no borra lo que solo existe en la plataforma y omite eliminados");
+  const ana = f.find((x) => x.id === "F01");
+  assert.equal(ana.email, "ana@andaliensur.cl"); assert.ok(ana.nombres && ana.apellidos, "separa nombre y apellidos");
+  assert.equal(ana._rev, "11"); assert.equal(ana._por, "importacion");
+  assert.equal(g.filas("M", "06_Cursos")[0].profesor_jefe_id, "F01");
+  assert.equal(g.filas("G", "08_Bloques_Docentes")[0].curso_id, "1° BÁSICO A");
+  assert.equal(g.filas("G", "02_Eventos_Calendario")[0].titulo, "'=Inicio de clases", "un texto que parece fórmula queda protegido");
+  assert.deepEqual(g.filas("G", "usuarios").map((u) => u.email).sort(), ["admin@andaliensur.cl", "bruno@andaliensur.cl"]);
+  assert.equal(g.props.REV, "11"); assert.equal(g.props.EXTERNO, "2"); assert.equal(g.props.IMPORT_REV, "11");
+  assert.match(inf, /primera importación/);
+  assert.match(g.ctx.importarGestion_(false), /04_Funcionarios \(Base_Maestra\): 0 nuevas · 0 actualizadas · 0 eliminadas · 2 sin cambios/, "repetir no duplica");
+});
+
+test("importación Gestión-BD: lo editado en la plataforma nueva se conserva y otra persona con el mismo código no se pisa", () => {
+  const g = montarGestion();
+  g.ctx.importarGestion_(false);
+  const m = g.libros.M.h["04_Funcionarios"].v, h = m[0];
+  const fila = m.find((x) => x[0] === "F02");
+  fila[h.indexOf("cargo")] = "Inspector general"; fila[h.indexOf("_rev")] = "15"; fila[h.indexOf("_por")] = "alguien@andaliensur.cl";
+  const o = g.libros.ORIG.h["04_Funcionarios"].v;
+  o.find((x) => x[0] === "F01")[3] = "Profesora de Lenguaje"; // cambio en Gestión-BD: debe llegar
+  o.find((x) => x[0] === "F02")[3] = "Portería";              // cambio en ambos lados: manda la plataforma
+  o.push(["F05", "Otra Persona", "Docente", "", "distinta@andaliensur.cl", "4", "", ""]); // mismo código que alguien agregado desde Trayectoria
+  o.find((x) => x[0] === "F01")[6] = ""; // sigue vigente
+  const inf = g.ctx.importarGestion_(false);
+  const f = g.filas("M", "04_Funcionarios");
+  assert.equal(f.find((x) => x.id === "F01").cargo, "Profesora de Lenguaje");
+  assert.equal(f.find((x) => x.id === "F02").cargo, "Inspector general");
+  assert.equal(f.find((x) => x.id === "F05").email, "otra@andaliensur.cl");
+  assert.match(inf, /F02/); assert.match(inf, /F05: en Gestión-BD y en la plataforma tiene correos distintos/);
+  // un eliminado en Gestión-BD se marca eliminado
+  o.find((x) => x[0] === "F01")[6] = "1";
+  g.ctx.importarGestion_(false);
+  assert.equal(g.filas("M", "04_Funcionarios").find((x) => x.id === "F01")._del, "1");
+});
