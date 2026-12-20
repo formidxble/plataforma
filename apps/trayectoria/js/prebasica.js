@@ -21,7 +21,7 @@ Object.assign(app, {
 
   // ---------------- LECTURA DEL EXCEL ----------------
   async preCargarXlsx() {
-    if (window.XLSX) return;
+    if (window.XLSX) return; try { await Libs.cargar('xlsx'); return; } catch (e) { /* prueba la fuente alternativa */ }
     await new Promise((res, rej) => { const s = document.createElement('script'); s.src = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js'; s.onload = res; s.onerror = () => rej(new Error('No se pudo cargar el lector de Excel. Revise su conexión.')); document.head.appendChild(s); });
   },
   /** Interpreta una hoja: título, educadora, periodo, y por cada ámbito los OA con el nivel de cada estudiante. */

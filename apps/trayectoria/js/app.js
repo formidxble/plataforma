@@ -12,21 +12,28 @@ window.app = {
     el('demo-banner').hidden = !State.demo;
     const esAuth = e => /sesi|expir|AUTH|no autorizado|credencial/i.test(String((e && (e.code || e.message)) || ''));
     let ok = false, ultimo = null;
+    // Una sola consulta al servidor para abrir: con sesión, getAll (trae también la configuración pública);
+    // con sesión del Portal Unificado (mismo origen), «entrar» (ingreso + datos); sin sesión, bootstrap para la portada.
+    const sesionPortal = () => {
+      try { const p = JSON.parse(sessionStorage.getItem('mch_plataforma_session_v1') || 'null'); return p && p.idToken && p.expiresAt > Date.now() ? p.idToken : ''; } catch (e) { return ''; }
+    };
     for (let i = 0; i < 4 && !ok; i++) {
       try {
-        State.loginOptions = await API.call('bootstrap');
-        this.applyPhoto(State.loginOptions.bgImage);
-        // SSO automático con el Portal Unificado (mismo origen): si ya inició sesión con Google, entra directo
-        if (!API.token && !State.demo) {
-          try {
-            const pSess = JSON.parse(sessionStorage.getItem('mch_plataforma_session_v1') || 'null');
-            if (pSess && pSess.idToken && pSess.expiresAt > Date.now()) {
-              const gRes = await API.call('loginGoogle', { credential: pSess.idToken });
-              if (gRes && gRes.token) { API.setToken(gRes.token); State.currentUser = gRes.user; }
-            }
-          } catch (e) { /* si falla, muestra el botón de Google normal */ }
+        if (State.demo) {
+          State.loginOptions = await API.call('bootstrap');
+        } else if (API.token) {
+          try { await DB.load(); }
+          catch (e) { if (!esAuth(e)) throw e; API.setToken(''); State.currentUser = null; } // sesión vencida: se intenta con la del portal
         }
-        if (API.token && !State.demo) await DB.load();
+        if (!State.demo && !API.token && sesionPortal()) {
+          try {
+            const r = await this.entrarConGoogle(sesionPortal());
+            API.setToken(r.token); State.currentUser = r.user; DB._precargado = r.datos;
+            await DB.load();
+          } catch (e) { if (!esAuth(e)) throw e; } // cuenta sin acceso: se muestra la portada con el motivo
+        }
+        if (!State.demo && !API.token) State.loginOptions = await API.call('bootstrap');
+        this.applyPhoto(State.loginOptions.bgImage);
         ok = true;
       } catch (e) { ultimo = e; if (esAuth(e)) break; await new Promise(r => setTimeout(r, 700 * (i + 1))); }
     }
@@ -42,7 +49,7 @@ window.app = {
         return;
       }
     }
-    State.bootFallos = 0;
+    State.bootFallos = 0; Libs.precargar(); // Excel y PDF se descargan con la app ya abierta
     State.loading = false;
     this.render();
     if (!State.refreshEnlazado) {
@@ -309,9 +316,14 @@ window.app = {
     google.accounts.id.renderButton(el('login-google-btn'), { theme: 'filled_blue', size: 'large', text: 'signin_with', shape: 'pill', width: 320, locale: 'es', logo_alignment: 'left' });
     box.dataset.ready = id;
   },
+  /** Ingreso + datos en una consulta. Si el servidor aún no tiene «entrar» (sin publicar), usa el ingreso anterior. */
+  async entrarConGoogle(credential) {
+    try { return await API.call('entrar', { credential }); }
+    catch (e) { if (e.code !== 'NO_MIGRADA') throw e; return API.call('loginGoogle', { credential }); }
+  },
   async handleGoogle(res) {
     const done = ui.busy('Ingresando', 'Verificando su cuenta institucional...');
-    try { await this.startSession(await API.call('loginGoogle', { credential: res.credential })); }
+    try { const r = await this.entrarConGoogle(res.credential); DB._precargado = r.datos || null; await this.startSession(r); }
     catch (err) {
       done();
       if (err.code === 'NO_AUTORIZADO') this.showUnauthorized(err.message, this.googleProfile(res.credential));

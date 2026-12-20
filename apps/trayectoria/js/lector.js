@@ -55,7 +55,7 @@ Object.assign(app, {
   },
   async lecLeerArchivo(file) {
     await this.gsCargarXlsx();
-    const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
+    await Libs.cargar('xlsx'); const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
     const docs = [];
     wb.SheetNames.forEach(nombre => {
       const filas = XLSX.utils.sheet_to_json(wb.Sheets[nombre], { header: 1, defval: '' });

@@ -76,7 +76,7 @@ Object.assign(app, {
   async handleAttendanceExcel(e) {
     const file = e.target.files[0];
     if (!file) return;
-    if (!window.XLSX) return toast('No se pudo cargar el lector de Excel. Revise su conexión a internet.', 'error');
+    await Libs.cargar('xlsx').catch(() => {}); if (!window.XLSX) return toast('No se pudo cargar el lector de Excel. Revise su conexión a internet.', 'error');
     try {
       const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
       const filas = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: '', raw: true });

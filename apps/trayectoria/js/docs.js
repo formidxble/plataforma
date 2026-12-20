@@ -340,7 +340,7 @@ Object.assign(app, {
     try {
       if (kind === 'docx') State.viewer.html = await this.docxToHtml(bytes);
       else if (kind === 'html') State.viewer.html = this.safeHtml(new TextDecoder().decode(bytes));
-      else if (kind === 'sheet' && window.XLSX) { const wb = XLSX.read(bytes, { type: 'array' }); State.viewer.html = wb.SheetNames.map(n => `<h3>${esc(n)}</h3>${this.safeHtml(XLSX.utils.sheet_to_html(wb.Sheets[n], { header: '', footer: '' }))}`).join(''); }
+      else if (kind === 'sheet' && await Libs.cargar('xlsx').then(() => true, () => false)) { const wb = XLSX.read(bytes, { type: 'array' }); State.viewer.html = wb.SheetNames.map(n => `<h3>${esc(n)}</h3>${this.safeHtml(XLSX.utils.sheet_to_html(wb.Sheets[n], { header: '', footer: '' }))}`).join(''); }
       else if (kind === 'text') State.viewer.text = new TextDecoder().decode(bytes);
     } catch (e) { console.error(e); State.viewer.error = 'No se pudo mostrar el contenido: ' + e.message; }
     done();
@@ -422,7 +422,7 @@ Object.assign(app, {
     } catch (e) {
       // Sin servidor: se genera desde el contenido mostrado
       if (!v.html) { done(); return toast(e.message === 'local' ? 'Este formato solo se puede convertir con el servidor configurado.' : e.message, 'error'); }
-      if (fmt === 'pdf' && window.html2pdf) {
+      if (fmt === 'pdf' && await Libs.cargar('html2pdf').then(() => true, () => false)) {
         const host = document.createElement('div');
         host.className = 'doc-host';
         host.innerHTML = `<div class="doc-paper doc-paper--print" style="width:720px">${v.html}</div>`;

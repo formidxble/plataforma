@@ -67,7 +67,7 @@ function celda_(v) {
 function abrirTabla_(ss, nombreHoja, cols, clave) {
   var sh = asegurarHoja_(ss, nombreHoja, cols);
   var vals = sh.getDataRange().getDisplayValues();
-  var t = { sh: sh, head: vals[0].slice(), filas: vals.slice(1), idx: {}, clave: clave, cambiadas: {}, base: vals.length - 1 };
+  var t = { sh: sh, nombre: nombreHoja, head: vals[0].slice(), filas: vals.slice(1), idx: {}, clave: clave, cambiadas: {}, base: vals.length - 1 };
   var ic = t.head.indexOf(clave);
   t.filas.forEach(function (f, i) { if (f[ic]) t.idx[normClave_(f[ic], clave)] = i; });
   return t;
@@ -128,7 +128,13 @@ function guardarTabla_(t) {
   }
   t.cambiadas = {};
   t.headNueva = false;
+  avisarEscritura_(t.nombre);
   return idxs.length;
+}
+
+/** Avisa que una pestaña cambió, para que la app que guarda lecturas en caché (Trayectoria) deje de usarlas. */
+function avisarEscritura_(nombreHoja) {
+  if (typeof alGuardarHoja_ === 'function') alGuardarHoja_(nombreHoja);
 }
 
 /**

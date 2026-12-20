@@ -48,6 +48,76 @@ function shardParaColeccion_(col) {
 }
 
 // =====================================================================
+// CACHÉ DE LECTURA
+// Leer una pestaña de Sheets toma ~0,2–0,5 s; abrir la app leía ~25. Cada pestaña leída se guarda comprimida en
+// CacheService con la "versión" de la pestaña (Propiedades del Script). Toda escritura de esta app pasa por
+// guardarTabla_ (o avisa a mano al borrar filas) y cambia la versión: la siguiente lectura va de nuevo a la planilla.
+// Base_Maestra también la editan Gestión y Material (otros proyectos, otra caché): ahí la copia dura 2 minutos.
+// =====================================================================
+var CACHE_TTL_SHARD = 21600, CACHE_TTL_MAESTRA = 120, CACHE_PARTE = 90000, CACHE_MAX_PARTES = 90;
+var _VERSIONES_HOJA = null, _MEMO_HOJAS = {}, _ID_MAESTRA = '';
+
+function versionesHoja_() {
+  if (!_VERSIONES_HOJA) {
+    var todas = PropertiesService.getScriptProperties().getProperties();
+    _VERSIONES_HOJA = {};
+    _ID_MAESTRA = todas.MAESTRA_SHEET_ID || '';
+    Object.keys(todas).forEach(function (k) { if (k.indexOf('vh:') === 0) _VERSIONES_HOJA[k.slice(3)] = todas[k]; });
+  }
+  return _VERSIONES_HOJA;
+}
+
+/** Llamada por SyncCore.guardarTabla_ y al borrar filas: invalida la copia en caché de esa pestaña. */
+function alGuardarHoja_(nombreHoja) {
+  if (!nombreHoja) return;
+  var v = String(Date.now()) + Math.random().toString(36).slice(2, 6);
+  PropertiesService.getScriptProperties().setProperty('vh:' + nombreHoja, v);
+  versionesHoja_()[nombreHoja] = v;
+  Object.keys(_MEMO_HOJAS).forEach(function (k) { if (k.split('|')[1] === nombreHoja) delete _MEMO_HOJAS[k]; });
+}
+
+function cacheGuardarGrande_(clave, texto, ttl) {
+  try {
+    var z = Utilities.base64Encode(Utilities.gzip(Utilities.newBlob(texto, 'application/json')).getBytes());
+    var n = Math.ceil(z.length / CACHE_PARTE) || 1;
+    if (n > CACHE_MAX_PARTES) return false; // demasiado grande: se lee siempre de la planilla
+    var partes = {};
+    for (var i = 0; i < n; i++) partes[clave + '#' + i] = z.substr(i * CACHE_PARTE, CACHE_PARTE);
+    partes[clave] = String(n);
+    CacheService.getScriptCache().putAll(partes, ttl);
+    return true;
+  } catch (e) { console.error('caché (guardar)', e); return false; }
+}
+
+function cacheLeerGrande_(clave) {
+  try {
+    var c = CacheService.getScriptCache(), n = Number(c.get(clave));
+    if (!n) return null;
+    var claves = [];
+    for (var i = 0; i < n; i++) claves.push(clave + '#' + i);
+    var got = c.getAll(claves), z = '';
+    for (i = 0; i < n; i++) {
+      if (got[claves[i]] == null) return null; // se perdió una parte: se vuelve a leer la planilla
+      z += got[claves[i]];
+    }
+    return Utilities.ungzip(Utilities.newBlob(Utilities.base64Decode(z), 'application/x-gzip')).getDataAsString('UTF-8');
+  } catch (e) { console.error('caché (leer)', e); return null; }
+}
+
+/** Igual que leerTablaObjetos_, pero con caché. Devuelve copias: quien las modifica no altera la caché. */
+function leerHojaCache_(ss, nombreHoja) {
+  var ver = versionesHoja_()[nombreHoja] || '0', esMaestra = ss.getId() === _ID_MAESTRA;
+  var clave = 'lh2|' + nombreHoja + '|' + ss.getId() + '|' + ver;
+  var txt = _MEMO_HOJAS[clave] || cacheLeerGrande_(clave);
+  if (!txt) {
+    txt = JSON.stringify(leerTablaObjetos_(ss, nombreHoja));
+    cacheGuardarGrande_(clave, txt, esMaestra ? CACHE_TTL_MAESTRA : CACHE_TTL_SHARD);
+  }
+  _MEMO_HOJAS[clave] = txt;
+  return JSON.parse(txt);
+}
+
+// =====================================================================
 // CURSOS: Base_Maestra escribe "1° BÁSICO A" y la página "1° Básico A"
 // =====================================================================
 function claveCurso_(s) {
@@ -100,11 +170,11 @@ function leerUsuariosMaestra_() {
   var ssM = maestraSs_();
   var perms = leerPermisosMapa_();
   var bloqueados = {};
-  leerTablaObjetos_(ssM, MAESTRA_HOJAS.permisos).forEach(function (r) {
+  leerHojaCache_(ssM, MAESTRA_HOJAS.permisos).forEach(function (r) {
     if (r._del || String(r.activo || 'SI').toUpperCase() === 'NO') bloqueados[String(r.email).trim().toLowerCase()] = true;
   });
   var porFicha = {};
-  leerTablaObjetos_(ssM, MAESTRA_HOJAS.cursos).forEach(function (c) {
+  leerHojaCache_(ssM, MAESTRA_HOJAS.cursos).forEach(function (c) {
     if (c._del) return;
     [c.profesor_jefe_id, c.profesor_pie_id].concat(String(c.equipo_pie_ids || '').split(',')).forEach(function (f) {
       f = String(f || '').trim();
@@ -135,7 +205,7 @@ function leerUsuariosMaestra_() {
     if (email) vistos[email] = true;
   }
 
-  leerTablaObjetos_(ssM, MAESTRA_HOJAS.funcionarios).forEach(function (f) {
+  leerHojaCache_(ssM, MAESTRA_HOJAS.funcionarios).forEach(function (f) {
     if (f._del) return;
     var email = String(f.email || '').trim().toLowerCase();
     agregar(f.id, [f.nombres, f.apellidos].filter(Boolean).join(' ').trim() || email || f.id, email, f.cargo || f.estamento);
@@ -307,7 +377,7 @@ function validarEscritura_(user, op, previo, ctx) {
 function leerCursosMaestra_(usuarios) {
   var nombre = {};
   usuarios.forEach(function (u) { nombre[u.id] = u.name; });
-  return leerTablaObjetos_(maestraSs_(), MAESTRA_HOJAS.cursos)
+  return leerHojaCache_(maestraSs_(), MAESTRA_HOJAS.cursos)
     .filter(function (c) { return !c._del; })
     .map(function (c) {
       return { id: c.id, name: nombreCurso_(c.id), ciclo: c.ciclo || '', orden: Number(c.orden) || 0, profesorJefeId: c.profesor_jefe_id || '', profesorJefe: nombre[c.profesor_jefe_id] || '' };
@@ -331,13 +401,13 @@ function armarEstudiante_(s, ficha) {
 function leerEstudiantesMaestra_() {
   var fichas = {};
   leerJsonShard_('fichas').forEach(function (f) { fichas[String(f.id)] = f; });
-  return leerTablaObjetos_(maestraSs_(), MAESTRA_HOJAS.estudiantes)
+  return leerHojaCache_(maestraSs_(), MAESTRA_HOJAS.estudiantes)
     .filter(function (s) { return !s._del; })
     .map(function (s) { return armarEstudiante_(s, fichas[s.id]); });
 }
 
 function leerJsonShard_(col, filtroFn) {
-  return leerTablaObjetos_(shardParaColeccion_(col), col).map(function (r) {
+  return leerHojaCache_(shardParaColeccion_(col), col).map(function (r) {
     var doc = unirJson_('datos_json', r);
     if (!doc) { console.error('Fila ilegible en ' + col + ': ' + r.id); return null; }
     if (r.updatedAt && !doc.updatedAt) doc.updatedAt = Number(r.updatedAt) || 0;
@@ -370,6 +440,7 @@ function datosParaUsuario_(user) {
     directorio: rapido ? [] : directorio,
     variables: variablesPublicas_()
   };
+  out.opciones = bootstrap_(out.variables); // la página no necesita pedir bootstrap aparte si ya tiene sesión
   REGISTROS_COLS.concat(PLANES_COLS).forEach(function (col) {
     out[col] = rapido ? [] : visibles_(user, col, leerJsonShard_(col), alc, cursoDe);
   });
@@ -593,7 +664,7 @@ function eliminar_(user, col, idRaw) {
       validarEscritura_(user, { col: col, data: {}, merge: true }, doc, { alc: alc, cursoDe: alc ? mapaCursos_(leerEstudiantesMaestra_()) : {} });
       var autor = [doc.professionalId, doc.creatorId, doc.uploaderId].map(String).indexOf(String(user.id)) >= 0;
       if (col !== 'reuniones' && !tiene_(user, 'editar_fichas') && !tiene_(user, 'configurar_sistema') && !autor) fail_('Solo puede eliminar sus propios registros.', 'FORBIDDEN');
-      tj.sh.deleteRow(tj.idx[id] + 2);
+      tj.sh.deleteRow(tj.idx[id] + 2); avisarEscritura_(tj.nombre);
       if (col === 'evidences' && doc.storage === 'drive' && doc.driveId) {
         // Solo va a la papelera lo que está en la carpeta del sistema; lo vinculado desde carpetas del equipo nunca se borra
         try { var f = DriveApp.getFileById(doc.driveId); if (enArchivo_(f)) f.setTrashed(true); } catch (e) { /* ya no existe */ }
@@ -664,8 +735,8 @@ var ACCIONES_TRAY = {
   getAudit: function (req, user) { return leerBitacora_(user, req); }
 };
 
-function bootstrap_() {
-  var v = variablesPublicas_(), props = PropertiesService.getScriptProperties();
+function bootstrap_(variables) {
+  var v = variables || variablesPublicas_(), props = PropertiesService.getScriptProperties();
   return {
     appName: v.appName, appTagline: v.appTagline, soloGoogle: true, roles: [],
     users: [], // sin sesión nunca se entrega la nómina
@@ -690,10 +761,16 @@ function doGet() {
 }
 
 function doPost(e) {
+  _VERSIONES_HOJA = null; _MEMO_HOJAS = {}; // cada consulta parte de cero (Apps Script ya lo hace; las pruebas lo necesitan)
   try {
     var req = JSON.parse(e.postData.contents);
     if (req.action === 'bootstrap') return jsonOut_({ ok: true, data: bootstrap_() });
     if (req.action === 'loginGoogle') return jsonOut_({ ok: true, data: loginGoogle_(req) });
+    // Ingreso y datos en una sola consulta (la página venía de hacer bootstrap + loginGoogle + getAll)
+    if (req.action === 'entrar') {
+      var sesion = loginGoogle_(req);
+      return jsonOut_({ ok: true, data: { token: sesion.token, user: sesion.user, datos: datosParaUsuario_(sesion.user) } });
+    }
     var propia = function (t) { return Object.prototype.hasOwnProperty.call(t, req.action) ? t[req.action] : null; };
     if (propia(PUBLICAS_EXTRA)) return jsonOut_({ ok: true, data: propia(PUBLICAS_EXTRA)(req) });
     var user = autenticarSesionTray_(req);

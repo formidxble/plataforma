@@ -3,7 +3,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, randomUUID, randomBytes } from "node:crypto";
+import zlib from "node:zlib";
 
 const GAS = new URL("../packages/core-gas/", import.meta.url);
 const leer = (f) => fs.readFileSync(new URL(f, GAS), "utf8");
@@ -17,7 +18,7 @@ class Hoja {
   insertColumnsAfter() {} insertRowsAfter() {} setFrozenRows() {}
   deleteRow(r) { this.v.splice(r - 1, 1); }
   appendRow(f) { this.v.push(f.map(String)); }
-  getDataRange() { return this.getRange(1, 1, Math.max(1, this.getLastRow()), Math.max(1, this.getLastColumn())); }
+  getDataRange() { Hoja.lecturas++; return this.getRange(1, 1, Math.max(1, this.getLastRow()), Math.max(1, this.getLastColumn())); }
   getRange(r, c, h = 1, w = 1) {
     const s = this;
     const g = {
@@ -38,6 +39,7 @@ class Hoja {
     return g;
   }
 }
+Hoja.lecturas = 0; // lecturas completas de pestañas: sirve para comprobar la caché
 class Libro {
   constructor(id, hojas) { this.id = id; this.h = Object.fromEntries(Object.entries(hojas).map(([k, f]) => [k, new Hoja(f)])); }
   getId() { return this.id; }
@@ -71,11 +73,11 @@ function montar(api) {
   const ctx = vm.createContext({
     console: { log() {}, error() {} },
     SpreadsheetApp: { openById: (id) => libros[id], getActiveSpreadsheet: () => libros.M, flush() {} },
-    PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => props[k] ?? null, setProperty: (k, v) => { props[k] = v; }, deleteProperty: (k) => { delete props[k]; } }) },
-    CacheService: { getScriptCache: () => ({ get: (k) => cache.get(k) ?? null, put: (k, v) => { cache.set(k, v); }, remove: (k) => cache.delete(k), removeAll: (l) => l.forEach((k) => cache.delete(k)) }) },
+    PropertiesService: { getScriptProperties: () => ({ getProperties: () => ({ ...props }), getProperty: (k) => props[k] ?? null, setProperty: (k, v) => { props[k] = v; }, deleteProperty: (k) => { delete props[k]; } }) },
+    CacheService: { getScriptCache: () => ({ get: (k) => cache.get(k) ?? null, put: (k, v) => { cache.set(k, v); }, remove: (k) => cache.delete(k), removeAll: (l) => l.forEach((k) => cache.delete(k)), putAll: (o) => Object.entries(o).forEach(([k, v]) => { assert.ok(String(v).length <= 100000, "valor de caché sobre 100 KB"); cache.set(k, v); }), getAll: (l) => Object.fromEntries(l.filter((k) => cache.has(k)).map((k) => [k, cache.get(k)])) }) },
     LockService: { getScriptLock: () => ({ waitLock() { assert.equal(tomado, false, "lock anidado"); tomado = true; }, releaseLock() { tomado = false; } }) },
     Session: { getEffectiveUser: () => ({ getEmail: () => "admin@andaliensur.cl" }) },
-    Utilities: { getUuid: randomUUID, DigestAlgorithm: { SHA_256: 1 }, Charset: { UTF_8: 1 }, computeDigest: (_, s) => createHash("sha256").update(s).digest(), base64EncodeWebSafe: (b) => b.toString("base64url"), base64Encode: (b) => b.toString("base64"), formatDate: () => "2026-12-20T10:00:00", sleep() {} },
+    Utilities: { getUuid: randomUUID, DigestAlgorithm: { SHA_256: 1 }, Charset: { UTF_8: 1 }, computeDigest: (_, s) => createHash("sha256").update(s).digest(), base64EncodeWebSafe: (b) => b.toString("base64url"), base64Encode: (b) => Buffer.from(b).toString("base64"), base64Decode: (t) => Buffer.from(t, "base64"), newBlob: (d) => { const buf = Buffer.isBuffer(d) ? d : Buffer.from(String(d), "utf8"); return { getBytes: () => buf, getDataAsString: () => buf.toString("utf8") }; }, gzip: (bl) => { const z = zlib.gzipSync(bl.getBytes()); return { getBytes: () => z }; }, ungzip: (bl) => { const u = zlib.gunzipSync(bl.getBytes()); return { getBytes: () => u, getDataAsString: () => u.toString("utf8") }; }, formatDate: () => "2026-12-20T10:00:00", sleep() {} },
     MailApp: { sendEmail: (o) => correos.push(o), getRemainingDailyQuota: () => 100 },
     UrlFetchApp: { fetch: (u) => { const email = decodeURIComponent(u.split("id_token=")[1]); return { getResponseCode: () => 200, getContentText: () => JSON.stringify({ email, email_verified: "true", exp: Math.floor(Date.now() / 1000) + 3000, ...token }) }; } },
     ContentService: { createTextOutput: (s) => ({ setMimeType: () => s }), MimeType: { JSON: 1 } },
@@ -291,4 +293,42 @@ test("la IA y las fichas de matrícula exigen configuración en Propiedades del 
   e.mal("ERROR", "admin", "ai", { prompt: "hola" });
   e.mal("CONFIG", "admin", "fichasEstado");
   e.mal("ERROR", "admin", "changePassword", { password: "1234" });
+});
+
+// ---------- Velocidad: caché de lectura y entrada en una sola consulta ----------
+test("caché: la segunda carga no vuelve a leer la planilla y una escritura se ve de inmediato", () => {
+  const e = conEstudiantes();
+  e.bien("admin", "save", { col: "interventions", id: "i1", data: { id: "i1", studentId: "s1", type: "Entrevista", professionalId: "F02" } });
+  e.bien("tres", "getAll");
+  const antes = Hoja.lecturas;
+  const d = e.bien("tres", "getAll");
+  assert.equal(Hoja.lecturas - antes, 0, "la segunda carga debió salir de la caché");
+  assert.deepEqual(d.interventions.map((i) => i.id), ["i1"]);
+  e.bien("admin", "save", { col: "interventions", id: "i2", data: { id: "i2", studentId: "s1", type: "Entrevista", professionalId: "F02" } });
+  assert.deepEqual(e.bien("tres", "getAll").interventions.map((i) => i.id).sort(), ["i1", "i2"]);
+  e.bien("admin", "remove", { col: "interventions", id: "i1" });
+  assert.deepEqual(e.bien("tres", "getAll").interventions.map((i) => i.id), ["i2"]);
+  e.bien("admin", "save", { col: "students", id: "s1", merge: true, data: { id: "s1", atrasos: 7 } });
+  assert.equal(e.bien("tres", "getAll").students.find((s) => s.id === "s1").atrasos, 7);
+});
+
+test("caché: colecciones grandes se guardan en partes y vuelven idénticas", () => {
+  const e = conEstudiantes();
+  const ops = Array.from({ length: 300 }, (_, i) => ({ col: "interventions", id: "g" + i, data: { id: "g" + i, studentId: "s1", type: "Entrevista", texto: randomBytes(900).toString("base64") } }));
+  for (let i = 0; i < ops.length; i += 150) e.bien("admin", "batch", { ops: ops.slice(i, i + 150) });
+  const a = e.bien("admin", "getAll").interventions;
+  assert.ok([...e.cache.keys()].some((k) => k.startsWith("lh2|interventions|") && k.endsWith("#2")), "debió repartirse en varias partes");
+  const b = e.bien("admin", "getAll").interventions;
+  assert.equal(a.length, 300); assert.deepEqual(b, a);
+});
+
+test("entrar: ingreso y datos en una sola consulta, y la sesión sirve después", () => {
+  const e = conEstudiantes();
+  const r = e.bien("", "entrar", { credential: "tres@andaliensur.cl" });
+  assert.ok(r.token); assert.equal(r.user.email, "tres@andaliensur.cl");
+  assert.deepEqual(r.datos.students.map((s) => s.id), ["s1"]);
+  assert.equal(r.datos.opciones.googleClientId, "cid"); assert.deepEqual(r.datos.opciones.users, []);
+  const d = JSON.parse(e.ctx.doPost({ postData: { contents: JSON.stringify({ action: "getAll", token: r.token }) } }));
+  assert.equal(d.ok, true); assert.deepEqual(d.data.students.map((s) => s.id), ["s1"]);
+  e.mal("AUTH", "", "entrar", { credential: "nadie@andaliensur.cl" });
 });

@@ -41,7 +41,7 @@ Object.assign(app, {
   async cnLeerArchivo(file) {
     if (/\.(xlsx|xls)$/i.test(file.name)) {
       await this.gsCargarXlsx();
-      const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
+      await Libs.cargar('xlsx'); const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
       return wb.SheetNames.flatMap(n => XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, defval: '' }).map(r => r.map(c => String(c).trim()).filter(Boolean).join(' ')));
     }
     return (await file.text()).split(/\r?\n/);

@@ -259,6 +259,35 @@ const Store = {
   set(k, v) { try { v ? sessionStorage.setItem(k, v) : sessionStorage.removeItem(k); } catch (e) { /* almacenamiento bloqueado */ } }
 };
 
+// Bibliotecas pesadas (Excel ~0,9 MB y PDF ~0,9 MB): se descargan cuando se necesitan o con el navegador
+// desocupado después de abrir, no antes de mostrar la app.
+const Libs = {
+  url: {
+    xlsx: 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js',
+    html2pdf: 'https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js'
+  },
+  listo: { xlsx: () => !!window.XLSX, html2pdf: () => !!window.html2pdf },
+  error: { xlsx: 'No se pudo cargar el lector de Excel. Revise su conexión.', html2pdf: 'No se pudo cargar el generador de PDF. Revise su conexión.' },
+  _p: {},
+  cargar(n) {
+    if (this.listo[n]()) return Promise.resolve();
+    if (!this._p[n]) {
+      this._p[n] = new Promise((ok, mal) => {
+        const s = document.createElement('script');
+        s.src = this.url[n];
+        s.onload = () => (this.listo[n]() ? ok() : mal(new Error(this.error[n])));
+        s.onerror = () => { delete this._p[n]; s.remove(); mal(new Error(this.error[n])); }; // permite reintentar
+        document.head.appendChild(s);
+      });
+    }
+    return this._p[n];
+  },
+  precargar() {
+    const go = () => Object.keys(this.url).forEach(n => this.cargar(n).catch(() => {}));
+    if (window.requestIdleCallback) requestIdleCallback(go, { timeout: 10000 }); else setTimeout(go, 4000);
+  }
+};
+
 const API = {
   get url() { return String(window.APP_CONFIG?.API_URL || '').trim(); },
   get demo() { return !this.url; },
@@ -269,7 +298,7 @@ const API = {
     let res;
     // Tiempo máximo de espera: si el servidor no responde, la página no queda bloqueada
     const largas = ['ai', 'cerrarAnio', 'exportarTodo', 'restaurarTodo', 'indexarCarpeta', 'upload', 'ocrPagina', 'subirCertificado', 'convertirWord', 'exportarDocumento', 'crearDocumento', 'guardarDocumento', 'archivarDocumentos', 'import', 'batch', 'enviarInforme'];
-    const ms = largas.includes(action) ? 300000 : action === 'getAll' ? 120000 : 60000;
+    const ms = largas.includes(action) ? 300000 : (action === 'getAll' || action === 'entrar') ? 120000 : 60000;
     const ctrl = window.AbortController ? new AbortController() : null;
     const timer = ctrl ? setTimeout(() => ctrl.abort(), ms) : null;
     try {
@@ -294,8 +323,11 @@ const API = {
 const STORE = { users: 'users', students: 'rawStudents', courses: 'rawCoursesDB', interventions: 'rawInterventions', nursings: 'rawNursings', observations: 'rawObservations', reports: 'rawInclusionReports', knowledgeDocs: 'knowledgeDocs', coursePlans: 'coursePlans', studentPlans: 'studentPlans', evidences: 'rawEvidences', traspasos: 'traspasos', riesgos: 'riesgos', dia: 'dia', reuniones: 'reuniones' };
 
 const DB = {
+  _precargado: null, // datos que llegaron junto con el ingreso (acción «entrar»): evita pedir getAll otra vez
   async load() {
-    const d = await API.call('getAll');
+    const d = DB._precargado || await API.call('getAll');
+    DB._precargado = null;
+    if (d.opciones) State.loginOptions = { ...State.loginOptions, ...d.opciones };
     Object.entries(STORE).forEach(([col, key]) => { State[key] = d[col] || []; });
     State.variables = { ...INIT_VARS, ...(d.variables || {}) };
     if (d.me) State.currentUser = d.me;

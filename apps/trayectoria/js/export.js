@@ -409,7 +409,7 @@ Object.assign(app, {
   },
   async executeExport(opts = {}) {
     const word = State.export.format === 'word' && !opts.forcePdf;
-    if (!word && !window.html2pdf) { toast('No se pudo cargar el generador de PDF. Revise su conexión.', 'error'); return false; }
+    if (!word) await Libs.cargar('html2pdf').catch(() => {}); if (!word && !window.html2pdf) { toast('No se pudo cargar el generador de PDF. Revise su conexión.', 'error'); return false; }
     const ctx = State.export.context;
     const includeSig = opts.includeSig !== undefined ? opts.includeSig : !!el('export-sig')?.checked;
     const includeConfidential = !!el('export-confidential')?.checked;

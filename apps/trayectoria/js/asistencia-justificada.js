@@ -54,7 +54,7 @@ Object.assign(app, {
   },
   async asjLeerArchivo(file) {
     await this.gsCargarXlsx();
-    const wb = XLSX.read(await file.arrayBuffer(), { type: 'array', cellHTML: true });
+    await Libs.cargar('xlsx'); const wb = XLSX.read(await file.arrayBuffer(), { type: 'array', cellHTML: true });
     const hojas = [];
     wb.SheetNames.forEach(nombre => {
       const curso = this.asjCursoDeHoja(nombre); if (!curso) return;

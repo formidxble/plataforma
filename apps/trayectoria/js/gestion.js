@@ -16,7 +16,7 @@ const GS_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio'
 Object.assign(app, {
   // ---------------- CARGA MASIVA DE FUNCIONARIOS ----------------
   async gsCargarXlsx() {
-    if (window.XLSX) return;
+    if (window.XLSX) return; try { await Libs.cargar('xlsx'); return; } catch (e) { /* prueba las fuentes alternativas */ }
     const fuentes = ['https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js', 'https://unpkg.com/xlsx@0.18.5/dist/xlsx.full.min.js'];
     for (const src of fuentes) {
       try { await new Promise((ok, mal) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = mal; document.head.appendChild(s); }); if (window.XLSX) return; } catch (e) { /* prueba la siguiente */ }

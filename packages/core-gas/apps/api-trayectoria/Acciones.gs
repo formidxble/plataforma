@@ -82,7 +82,7 @@ function delDoc_(col, id) {
   conLock_(function () {
     var t = abrirTabla_(shardParaColeccion_(col), col, JSON_COLS_BASE, 'id');
     var i = t.idx[String(id)];
-    if (i !== undefined) t.sh.deleteRow(i + 2);
+    if (i !== undefined) { t.sh.deleteRow(i + 2); avisarEscritura_(t.nombre); }
   });
 }
 
