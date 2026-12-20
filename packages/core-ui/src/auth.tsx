@@ -171,6 +171,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       sessionStorage.removeItem(SESSION_KEY);
       sessionStorage.removeItem("sigutp:tok");
+      // copias de esta sesión (portada de Trayectoria, permiso de Planificación)
+      Object.keys(sessionStorage)
+        .filter((k) => k.startsWith("mch_tray_v2_") || k.startsWith("mch_plan_ok:"))
+        .forEach((k) => sessionStorage.removeItem(k));
     } catch {
       // noop
     }

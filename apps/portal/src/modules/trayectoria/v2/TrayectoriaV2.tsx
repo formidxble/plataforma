@@ -26,27 +26,43 @@ export default function TrayectoriaV2({ onVersionAnterior }: { onVersionAnterior
   const [form, setForm] = useState<Formulario>(null);
 
   useEffect(() => {
-    const f = () => setRuta(rutaActual());
+    // Con la pestaña oculta (otro módulo activo) se conserva la última vista de Trayectoria.
+    const f = () => { if (/^#\/?trayectoria/i.test(window.location.hash)) setRuta(rutaActual()); };
     window.addEventListener("hashchange", f);
     return () => window.removeEventListener("hashchange", f);
   }, []);
 
+  // La última portada se guarda en esta pestaña del navegador: al volver a entrar se muestra al instante
+  // y se actualiza por detrás. Se borra al cerrar sesión o al cerrar la pestaña.
+  const claveCache = `mch_tray_v2_inicio:${user!.email}`;
   const cargar = useCallback(async () => {
-    setEstado("cargando");
+    let previo: Inicio | null = null;
+    if (!esDemo()) {
+      try { previo = JSON.parse(sessionStorage.getItem(claveCache) || "null"); } catch { previo = null; }
+    }
+    if (previo) { setInicio(previo); setEstado("listo"); } else setEstado("cargando");
     try {
-      setInicio(await cliente.entrar());
+      const nuevo = await cliente.entrar();
+      setInicio(nuevo);
       setEstado("listo");
+      if (!esDemo()) { try { sessionStorage.setItem(claveCache, JSON.stringify(nuevo)); } catch { /* sin espacio */ } }
     } catch (e) {
+      if (previo) { aviso("No se pudo actualizar Trayectoria: " + (e as Error).message, "err"); return; }
       if (servidorSinV2(e)) { setEstado("sinv2"); return; }
       setError((e as Error).message);
       setEstado("error");
     }
-  }, [cliente]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cliente, claveCache]);
   useEffect(() => { cargar(); }, [cargar]);
 
   const recargar = useCallback(async () => {
-    try { setInicio(await cliente.llamar<Inicio>("v2.inicio")); } catch (e) { aviso((e as Error).message, "err"); }
-  }, [cliente, aviso]);
+    try {
+      const nuevo = await cliente.llamar<Inicio>("v2.inicio");
+      setInicio(nuevo);
+      if (!esDemo()) { try { sessionStorage.setItem(claveCache, JSON.stringify(nuevo)); } catch { /* sin espacio */ } }
+    } catch (e) { aviso((e as Error).message, "err"); }
+  }, [cliente, aviso, claveCache]);
 
   const ir = useCallback((r: string) => {
     const destino = `#/trayectoria/${r}`;

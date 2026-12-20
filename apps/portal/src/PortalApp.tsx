@@ -20,6 +20,11 @@ function parseHashApp(): AppKey {
 function PortalShell() {
   const { user } = useAuth();
   const [activeApp, setActiveApp] = useState<AppKey>(() => parseHashApp());
+  // Un módulo ya abierto queda montado (oculto) al cambiar de pestaña: volver a él es instantáneo.
+  const [abiertos, setAbiertos] = useState<AppKey[]>(() => [parseHashApp()]);
+  useEffect(() => {
+    setAbiertos((a) => (a.includes(activeApp) ? a : [...a, activeApp]));
+  }, [activeApp]);
 
   useEffect(() => {
     const onHash = () => setActiveApp(parseHashApp());
@@ -42,9 +47,9 @@ function PortalShell() {
   return (
     <>
       <PortalBar activeApp={activeApp} onSelectApp={selectApp} />
-      {activeApp === "gestion" && <GestionModule />}
-      {activeApp === "material" && <MaterialApp />}
-      {activeApp === "trayectoria" && <TrayectoriaModule />}
+      {abiertos.includes("gestion") && <div hidden={activeApp !== "gestion"}><GestionModule /></div>}
+      {abiertos.includes("material") && <div hidden={activeApp !== "material"}><MaterialApp /></div>}
+      {abiertos.includes("trayectoria") && <div hidden={activeApp !== "trayectoria"}><TrayectoriaModule /></div>}
     </>
   );
 }

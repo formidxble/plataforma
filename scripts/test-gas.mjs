@@ -697,3 +697,16 @@ test("planificación: guarda, actualiza, borra y reemplaza por año en pestañas
   assert.equal(planPost(g, "admin@andaliensur.cl", { action: "planGetAll", anio: 1999 }).code, "PLAN");
   assert.equal(g.libros.G.h.usuarios.v.length, 2, "no toca otras pestañas");
 });
+
+test("v2: la ficha trae solo sus apoyos y el curso cuenta solo sus estudiantes", () => {
+  const e = conEstudiantes();
+  v2(e, "tres", "registrar", { tipo: "entrevista", estudianteId: "s1", fecha: HOY, datos: { con: "Apoderado", motivo: "Rendimiento" } });
+  v2(e, "admin", "registrar", { tipo: "atraso", estudianteId: "s2", fecha: HOY });
+  const f = v2(e, "admin", "ficha", { id: "s1" });
+  assert.equal(f.apoyos.pie.diagnostico, "x");
+  assert.deepEqual(f.registros.map((r) => r.estudianteId), ["s1"]);
+  assert.equal(v2(e, "admin", "ficha", { id: "s2" }).apoyos.pie, null);
+  const c = v2(e, "admin", "curso", { curso: "1° Básico A" });
+  assert.deepEqual(c.estudiantes.map((s) => [s.id, s.conteo.total]), [["s1", 1]]);
+  assert.ok(c.recientes.every((r) => r.estudianteId === "s1"));
+});

@@ -7,21 +7,28 @@ import { Cargando, Etiqueta, RegistroItem, Vacio, useTray } from "./ui";
 const normal = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 
 /** Carga datos del servidor al montar y cuando cambia `clave`. */
+/** Fichas y cursos ya abiertos en esta sesión: se muestran al instante mientras se actualizan por detrás. */
+const VISTOS = new Map<string, unknown>();
+
 function useCarga<T>(accion: string, datos: Record<string, unknown>, clave: string) {
-  const { cliente, aviso } = useTray();
-  const [d, setD] = useState<T | null>(null);
+  const { cliente, aviso, inicio } = useTray();
+  const llave = `${inicio.yo.id}|${accion}|${clave}`;
+  const [d, setD] = useState<T | null>(() => (VISTOS.get(llave) as T) ?? null);
   const [error, setError] = useState("");
   const cargar = useCallback(async () => {
     try {
       setError("");
-      setD(await cliente.llamar<T>(accion, datos));
+      const r = await cliente.llamar<T>(accion, datos);
+      VISTOS.set(llave, r);
+      if (VISTOS.size > 60) VISTOS.delete(VISTOS.keys().next().value as string);
+      setD(r);
     } catch (e) {
       setError((e as Error).message);
       aviso((e as Error).message, "err");
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [accion, clave]);
-  useEffect(() => { setD(null); cargar(); }, [cargar]);
+  useEffect(() => { setD((VISTOS.get(llave) as T) ?? null); cargar(); }, [cargar, llave]);
   return { d, error, cargar };
 }
 

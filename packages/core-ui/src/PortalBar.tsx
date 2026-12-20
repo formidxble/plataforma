@@ -1,12 +1,14 @@
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   BookOpen,
   CalendarDays,
+  CalendarRange,
   GraduationCap,
   LogOut,
   ShieldCheck,
 } from "lucide-react";
 import { useAuth } from "./auth";
+import { callAppApi } from "./api";
 import type { AppKey } from "./types";
 
 interface PortalBarProps {
@@ -33,6 +35,7 @@ export function PortalBar({
 }: PortalBarProps) {
   const { user, ready, error, signInWithGoogle, signOut } = useAuth();
   const googleBtnRef = useRef<HTMLDivElement | null>(null);
+  const puedePlanificar = usePermisoPlanificacion(user?.email, user?.idToken);
 
   useEffect(() => {
     if (!user && ready && googleBtnRef.current) {
@@ -69,6 +72,12 @@ export function PortalBar({
               </button>
             );
           })}
+          {puedePlanificar && (
+            <a className="mch-portal-tab" href="./planificacion/" title="Dotación, horarios y entrega de carga">
+              <CalendarRange size={15} />
+              <span>Planificación</span>
+            </a>
+          )}
         </div>
 
         <div className="mch-portal-user">
@@ -105,4 +114,33 @@ export function PortalBar({
       )}
     </div>
   );
+}
+
+/** Pregunta una vez por sesión al servidor de Gestión si la cuenta puede entrar a Planificación (PLANIFICACION_CORREOS). */
+function usePermisoPlanificacion(email?: string, idToken?: string): boolean {
+  const clave = email ? `mch_plan_ok:${email}` : "";
+  const [ok, setOk] = useState<boolean>(() => {
+    try { return !!clave && sessionStorage.getItem(clave) === "1"; } catch { return false; }
+  });
+  useEffect(() => {
+    if (!clave || !idToken) { setOk(false); return; }
+    let guardado: string | null = null;
+    try { guardado = sessionStorage.getItem(clave); } catch { /* sin sessionStorage */ }
+    if (guardado !== null) { setOk(guardado === "1"); return; }
+    let vivo = true;
+    const t = window.setTimeout(() => {
+      callAppApi<{ anios: number[] }>("gestion", "planAnios", { token: idToken, anio: new Date().getFullYear() + 1 }, { timeoutMs: 45_000 })
+        .then((r) => {
+          const si = Array.isArray(r.data?.anios);
+          try { sessionStorage.setItem(clave, si ? "1" : "0"); } catch { /* sin sessionStorage */ }
+          if (vivo) setOk(si);
+        })
+        .catch((e: { code?: string | number }) => {
+          if (e?.code === "PLAN" || String(e?.code) === "403") { try { sessionStorage.setItem(clave, "0"); } catch { /* sin sessionStorage */ } }
+          if (vivo) setOk(false);
+        });
+    }, 2500);
+    return () => { vivo = false; window.clearTimeout(t); };
+  }, [clave, idToken]);
+  return ok;
 }

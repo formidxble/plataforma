@@ -136,10 +136,17 @@ function v2Estudiantes_() {
     });
 }
 
-function v2LeerRegistros_(filtro) {
+/** Nómina una sola vez por solicitud (la leen el directorio, los registros y las validaciones). */
+var _V2_USUARIOS = null;
+function v2Usuarios_() { return _V2_USUARIOS || (_V2_USUARIOS = leerUsuariosMaestra_()); }
+
+/** filtroFila (opcional) descarta filas antes de leer su JSON: abrir una ficha o un curso no procesa todo el año. */
+function v2LeerRegistros_(filtro, filtroFila) {
   var nombres = {};
-  leerUsuariosMaestra_().forEach(function (u) { nombres[u.id] = u.name; });
-  return leerHojaCache_(traySs_('TRAY_REGISTROS_SHEET_ID'), V2_REG_HOJA).map(function (r) {
+  v2Usuarios_().forEach(function (u) { nombres[u.id] = u.name; });
+  var filas = leerHojaCache_(traySs_('TRAY_REGISTROS_SHEET_ID'), V2_REG_HOJA);
+  if (filtroFila) filas = filas.filter(filtroFila);
+  return filas.map(function (r) {
     var d = unirJson_('datos_json', r) || {};
     return {
       id: r.id, estudianteId: r.estudiante_id, curso: r.curso, tipo: r.tipo, fecha: r.fecha, autorId: r.autor_id,
@@ -158,7 +165,7 @@ function v2Visible_(cx, reg) {
 }
 
 function v2Directorio_() {
-  return leerUsuariosMaestra_().filter(function (u) { return u.active && u.id !== 'ADMIN_OWNER'; })
+  return v2Usuarios_().filter(function (u) { return u.active && u.id !== 'ADMIN_OWNER'; })
     .map(function (u) { return { id: String(u.id), nombre: u.name }; })
     .sort(function (a, b) { return a.nombre.localeCompare(b.nombre, 'es'); });
 }
@@ -214,9 +221,10 @@ function v2Estudiante_(id) {
 function v2Ficha_(cx, req) {
   var s = v2Estudiante_(idValido_(req.id));
   var curso = nombreCurso_(s.curso || s.curso_id);
-  var regs = v2LeerRegistros_(function (r) { return String(r.estudianteId) === String(s.id); })
+  var regs = v2LeerRegistros_(null, function (f) { return String(f.estudiante_id) === String(s.id); })
     .sort(function (a, b) { return String(b.fecha).localeCompare(String(a.fecha)) || String(b.creado).localeCompare(String(a.creado)); });
-  var ficha = leerJsonShard_('fichas', function (f) { return String(f.id) === String(s.id); })[0] || {};
+  var filaFicha = leerHojaCache_(shardParaColeccion_('fichas'), 'fichas').filter(function (f) { return String(f.id) === String(s.id); })[0];
+  var ficha = (filaFicha && unirJson_('datos_json', filaFicha)) || {};
   var sensible = v2VeFichaSensible_(cx, curso);
   return {
     estudiante: {
@@ -236,7 +244,7 @@ function v2Curso_(cx, req) {
     .sort(function (a, b) { return a.nombre.localeCompare(b.nombre, 'es'); });
   var ids = {};
   est.forEach(function (s) { ids[s.id] = { anotacion_pos: 0, anotacion_neg: 0, atraso: 0, inasistencia: 0, entrevista: 0, total: 0 }; });
-  var regs = v2LeerRegistros_(function (r) { return ids[r.estudianteId] && r.estado !== 'anulado'; });
+  var regs = v2LeerRegistros_(function (r) { return r.estado !== 'anulado'; }, function (f) { return !!ids[f.estudiante_id]; });
   regs.forEach(function (r) {
     var c = ids[r.estudianteId];
     c.total++;
@@ -405,6 +413,7 @@ function v2Acuerdo_(cx, req) {
 // ENTRADA (doPost de Code.gs deriva aquí toda acción que empiece con «v2.»)
 // =====================================================================
 function v2Accion_(req) {
+  _V2_USUARIOS = null;
   if (req.action === 'v2.entrar') {
     var s = loginGoogle_(req);
     return { token: s.token, datos: v2Inicio_(v2Contexto_(s.user)) };
