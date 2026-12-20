@@ -34,7 +34,7 @@ const SPECS = {
   "api-trayectoria": {
     shared: ["BaseMaestra.gs", "AuthCore.gs", "SyncCore.gs"],
     entry: "apps/api-trayectoria/Code.gs",
-    extra: ["apps/api-trayectoria/Acciones.gs", "apps/api-trayectoria/Migracion.gs"],
+    extra: ["apps/api-trayectoria/Acciones.gs", "apps/api-trayectoria/Migracion.gs", "apps/api-trayectoria/V2.gs"],
   },
 };
 

@@ -85,7 +85,7 @@ function montar(api) {
     Logger: { log() {} },
   });
   // Acciones.gs va primero a propósito: Apps Script no garantiza el orden de carga de los archivos.
-  [...(api === "api-trayectoria" ? ["apps/api-trayectoria/Migracion.gs", "apps/api-trayectoria/Acciones.gs"] : []), "BaseMaestra.gs", "AuthCore.gs", "SyncCore.gs", `apps/${api}/Code.gs`].forEach((f) => vm.runInContext(leer(f), ctx, { filename: f }));
+  [...(api === "api-trayectoria" ? ["apps/api-trayectoria/V2.gs", "apps/api-trayectoria/Migracion.gs", "apps/api-trayectoria/Acciones.gs"] : []), "BaseMaestra.gs", "AuthCore.gs", "SyncCore.gs", `apps/${api}/Code.gs`].forEach((f) => vm.runInContext(leer(f), ctx, { filename: f }));
   const llamar = (email, action, p = {}) => JSON.parse(ctx.doPost({ postData: { contents: JSON.stringify({ action, idToken: email && email + "@andaliensur.cl", ...p }) } }));
   const bien = (...a) => { const r = llamar(...a); assert.equal(r.ok, true, r.error); return r.data; };
   const mal = (code, ...a) => { const r = llamar(...a); assert.equal(r.ok, false, "debió rechazarse"); assert.equal(r.code, code, r.error); return r; };
@@ -442,4 +442,127 @@ test("migración: se detiene antes del límite de tiempo y continúa donde qued�
 test("migración: exige la planilla antigua configurada", () => {
   const e = conEstudiantes();
   assert.throws(() => e.ctx.migracionSimular(), /TRAY_BASE_ANTIGUA_ID/);
+});
+
+// ===================== Trayectoria v2 =====================
+const v2 = (e, quien, accion, p = {}) => e.bien(quien, "v2." + accion, p);
+const v2mal = (e, code, quien, accion, p = {}) => e.mal(code, quien, "v2." + accion, p);
+const HOY = "2026-12-20";
+
+test("v2: el perfil y los cursos salen de 00_Permisos y 06_Cursos", () => {
+  const e = conEstudiantes();
+  assert.equal(v2(e, "admin", "inicio").yo.perfil, "gestion");
+  const tres = v2(e, "tres", "inicio").yo;
+  assert.equal(tres.perfil, "profesor_jefe"); assert.deepEqual(tres.cursos, [{ curso: "1° Básico A", rol: "jefe" }]);
+  assert.equal(v2(e, "uno", "inicio").yo.perfil, "pie");
+  assert.equal(v2(e, "cuatro", "inicio").yo.perfil, "funcionario");
+  assert.equal(v2(e, "cuatro", "inicio").estudiantes.length, 2, "todo funcionario ve la lista de estudiantes");
+});
+
+test("v2: entrar entrega sesión y datos; la sesión sirve después", () => {
+  const e = conEstudiantes();
+  const r = e.bien("", "v2.entrar", { credential: "tres@andaliensur.cl" });
+  assert.ok(r.token); assert.equal(r.datos.yo.perfil, "profesor_jefe");
+  assert.equal(e.bien("", "v2.inicio", { token: r.token }).yo.id, "F03");
+  e.mal("AUTH", "", "v2.inicio", { token: "inventado" });
+});
+
+test("v2: cada perfil crea solo los tipos y cursos que le corresponden", () => {
+  const e = conEstudiantes();
+  v2(e, "tres", "registrar", { tipo: "entrevista", estudianteId: "s1", fecha: HOY, datos: { con: "Apoderado", motivo: "Rendimiento" } });
+  v2mal(e, "FORBIDDEN", "tres", "registrar", { tipo: "entrevista", estudianteId: "s2", fecha: HOY });
+  v2mal(e, "FORBIDDEN", "tres", "registrar", { tipo: "protocolo", estudianteId: "s1", fecha: HOY });
+  v2mal(e, "FORBIDDEN", "cuatro", "registrar", { tipo: "observacion", estudianteId: "s1", fecha: HOY });
+  v2mal(e, "FORBIDDEN", "uno", "registrar", { tipo: "atraso", estudianteId: "s1", fecha: HOY });
+  v2(e, "uno", "registrar", { tipo: "pie", estudianteId: "s1", fecha: HOY, datos: { objetivo: "Lectura" } });
+  v2mal(e, "VALIDATION", "tres", "registrar", { tipo: "entrevista", estudianteId: "s1", fecha: "ayer" });
+  v2mal(e, "VALIDATION", "tres", "registrar", { tipo: "entrevista", estudianteId: "s1", fecha: HOY, datos: { con: "Otro valor" } });
+  v2mal(e, "VALIDATION", "tres", "registrar", { tipo: "inexistente", estudianteId: "s1", fecha: HOY });
+  assert.deepEqual(v2(e, "tres", "ficha", { id: "s1" }).registros.map((r) => r.tipo).sort(), ["entrevista", "pie"]);
+  assert.ok(!v2(e, "tres", "ficha", { id: "s2" }).puedeCrear.length);
+});
+
+test("v2: lo sensible se ve según el curso y los protocolos solo Gestión, Convivencia y su autor", () => {
+  const e = conEstudiantes();
+  v2(e, "uno", "registrar", { tipo: "pie", estudianteId: "s1", fecha: HOY, datos: { objetivo: "DETALLE PIE" } });
+  v2(e, "admin", "registrar", { tipo: "protocolo", estudianteId: "s1", fecha: HOY, datos: { desarrollo: "SECRETO" } });
+  const deTres = v2(e, "tres", "ficha", { id: "s1" }).registros;
+  assert.equal(deTres.find((r) => r.tipo === "pie").datos.objetivo, "DETALLE PIE", "el profesor jefe ve lo sensible de su curso");
+  const prot = deTres.find((r) => r.tipo === "protocolo");
+  assert.equal(prot.restringido, true); assert.deepEqual(prot.datos, {});
+  const deCuatro = v2(e, "cuatro", "ficha", { id: "s1" });
+  assert.ok(deCuatro.registros.every((r) => r.restringido), "un funcionario sin curso no ve el detalle sensible");
+  assert.equal(deCuatro.apoyos, null);
+  assert.ok(!JSON.stringify(deCuatro).includes("SECRETO") && !JSON.stringify(deCuatro).includes("DETALLE PIE"));
+  assert.equal(v2(e, "admin", "ficha", { id: "s1" }).registros.find((r) => r.tipo === "protocolo").datos.desarrollo, "SECRETO");
+});
+
+test("v2: Convivencia escrito en 00_Permisos ve todo y crea protocolos en cualquier curso", () => {
+  const e = conEstudiantes();
+  const p = e.libros.M.h["00_Permisos"];
+  p.v.push(["cuatro@andaliensur.cl", "F04", "docente", "", "convivencia", "", "", "SI", "1", "", ""]);
+  e.cache.clear();
+  assert.equal(v2(e, "cuatro", "inicio").yo.perfil, "convivencia");
+  v2(e, "cuatro", "registrar", { tipo: "protocolo", estudianteId: "s2", fecha: HOY, datos: { desarrollo: "x" } });
+  v2mal(e, "FORBIDDEN", "cuatro", "registrar", { tipo: "pie", estudianteId: "s2", fecha: HOY });
+  assert.equal(e.bien("cuatro", "me").user.role, "Convivencia", "la versión anterior también entiende el perfil nuevo");
+});
+
+test("v2: editar y anular con motivo; nadie modifica registros ajenos salvo Gestión", () => {
+  const e = conEstudiantes();
+  const { ids: [id] } = v2(e, "tres", "registrar", { tipo: "observacion", estudianteId: "s1", fecha: HOY, datos: { detalle: "uno" } });
+  v2(e, "tres", "editar", { id, datos: { detalle: "dos" } });
+  v2mal(e, "FORBIDDEN", "uno", "editar", { id, datos: { detalle: "tres" } });
+  v2mal(e, "VALIDATION", "tres", "anular", { id, motivo: "" });
+  v2(e, "admin", "anular", { id, motivo: "Registrado por error" });
+  const r = v2(e, "tres", "ficha", { id: "s1" }).registros[0];
+  assert.equal(r.estado, "anulado"); assert.equal(r.datos.detalle, "dos"); assert.equal(r.puedeEditar, false);
+  v2mal(e, "FORBIDDEN", "tres", "editar", { id, datos: { detalle: "x" } });
+  assert.ok(e.bien("admin", "getAudit", {}).rows.some((x) => x.accion === "Anular"));
+});
+
+test("v2: los acuerdos llegan a Pendientes del responsable y solo él (o el autor) los cierra", () => {
+  const e = conEstudiantes();
+  const { ids: [id] } = v2(e, "tres", "registrar", { tipo: "entrevista", estudianteId: "s1", fecha: HOY, acuerdos: [{ texto: "Derivar a fonoaudiología", responsableId: "F01", plazo: "2027-03-15" }] });
+  v2mal(e, "VALIDATION", "tres", "registrar", { tipo: "entrevista", estudianteId: "s1", fecha: HOY, acuerdos: [{ texto: "x", responsableId: "NO_EXISTE" }] });
+  const pend = v2(e, "uno", "inicio").pendientes;
+  assert.equal(pend.length, 1); assert.equal(pend[0].texto, "Derivar a fonoaudiología");
+  v2mal(e, "FORBIDDEN", "cuatro", "acuerdo", { id, indice: 0, hecho: true });
+  v2(e, "uno", "acuerdo", { id, indice: 0, hecho: true });
+  assert.equal(v2(e, "uno", "inicio").pendientes.length, 0);
+});
+
+test("v2: registro masivo de asistencia y resumen del curso", () => {
+  const e = conEstudiantes();
+  v2(e, "admin", "registrar", { tipo: "inasistencia", estudianteIds: ["s1", "s2"], fecha: HOY });
+  v2(e, "tres", "registrar", { tipo: "atraso", estudianteIds: ["s1"], fecha: HOY, datos: { hora: "08:20" } });
+  v2mal(e, "FORBIDDEN", "tres", "registrar", { tipo: "atraso", estudianteIds: ["s1", "s2"], fecha: HOY });
+  const c = v2(e, "tres", "curso", { curso: "1° Básico A" });
+  assert.equal(c.rol, "jefe"); assert.equal(c.estudiantes.length, 1);
+  assert.deepEqual([c.estudiantes[0].conteo.inasistencia, c.estudiantes[0].conteo.atraso], [1, 1]);
+});
+
+test("v2: la conversión desde la versión anterior es simulable, completa y no duplica", () => {
+  const e = conEstudiantes();
+  e.bien("admin", "batch", { ops: [
+    { col: "interventions", id: "i1", data: { id: "i1", studentId: "s1", date: "2026-05-02", type: "Entrevista Apoderado", background: "Conversamos", professionalId: "F03", agreements: [{ text: "Revisar cuaderno", progress: "Logrado" }] } },
+    { col: "interventions", id: "i2", data: { id: "i2", studentId: "s2", date: "2026-06-01", type: "Activación de Protocolo", background: "Confidencial", professionalId: "F02" } },
+    { col: "nursings", id: "n1", data: { id: "n1", studentId: "s1", date: "2026-04-01", reason: "Dolor de cabeza", intervention: "Reposo" } },
+    { col: "observations", id: "o1", data: { id: "o1", studentId: "s2", date: "2026-04-03", content: "Participa" } },
+    { col: "interventions", id: "i3", data: { id: "i3", studentId: "fantasma", date: "2026-04-03", type: "Seguimiento" } }] });
+  e.bien("admin", "save", { col: "students", id: "s1", merge: true, data: { id: "s1", registroAsistencia: [{ fecha: "2026-04-10", tipo: "atraso", detalle: "", por: "X" }] } });
+  const antes = JSON.stringify(e.libros.R.h.registros?.v || []);
+  e.ctx.v2ConvertirSimular();
+  assert.equal(JSON.stringify(e.libros.R.h.registros?.v || []), antes, "la simulación no escribe");
+  const informe = e.ctx.v2Convertir_(false);
+  assert.match(informe, /Nuevos: 5/); assert.match(informe, /sin estudiante en Base_Maestra: 1/);
+  assert.ok(!informe.includes("Alumno"), "el informe no trae nombres de estudiantes");
+  assert.match(e.ctx.v2Convertir_(false), /Nuevos: 0 · ya convertidos antes: 5/);
+  const regs = v2(e, "admin", "ficha", { id: "s1" }).registros;
+  const ent = regs.find((r) => r.tipo === "entrevista");
+  assert.equal(ent.datos.con, "Apoderado"); assert.equal(ent.datos.desarrollo, "Conversamos"); assert.equal(ent.acuerdos[0].hecho, true);
+  assert.equal(regs.find((r) => r.tipo === "enfermeria").sensible, true);
+  assert.ok(regs.some((r) => r.tipo === "atraso"));
+  const prot = v2(e, "admin", "ficha", { id: "s2" }).registros.find((r) => r.tipo === "protocolo");
+  assert.equal(prot.sensible, true); assert.equal(prot.datos.desarrollo, "Confidencial");
 });

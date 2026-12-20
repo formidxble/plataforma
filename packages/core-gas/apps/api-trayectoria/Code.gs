@@ -142,12 +142,16 @@ function funcionesPorRolTray_(rol, extras) {
     editor: ['ver_fichas', 'agregar_entrevistas', 'editar_fichas', 'ver_reportes', 'ver_resumen_cursos', 'ver_top_intervenciones'],
     docente: ['ver_fichas', 'agregar_entrevistas', 'ver_reportes'],
     lector: ['ver_fichas', 'ver_reportes']
-  }[rol] || [];
+  }[ALIAS_V2_TRAY[rol] || rol] || [];
   (extras || []).forEach(function (f) { if (base.indexOf(f) < 0) base.push(f); });
   return base;
 }
 
+// Perfiles de Trayectoria v2 escritos en 00_Permisos.rol_trayectoria: equivalencia en la versión anterior
+var ALIAS_V2_TRAY = { gestion: 'editor', convivencia: 'editor', pie: 'editor', profesor_jefe: 'docente', asignatura: 'docente', paradocente: 'docente', funcionario: 'lector' };
 function etiquetaRolTray_(rol) {
+  var v2 = { gestion: 'Gestión', convivencia: 'Convivencia', pie: 'Equipo PIE', profesor_jefe: 'Docente', asignatura: 'Docente', paradocente: 'Paradocente', funcionario: 'Funcionario' }[rol];
+  if (v2) return v2;
   return { admin: 'Administrador', editor: 'Convivencia', docente: 'Docente', lector: 'Directivo' }[rol] || 'Docente';
 }
 
@@ -771,6 +775,7 @@ function doPost(e) {
       var sesion = loginGoogle_(req);
       return jsonOut_({ ok: true, data: { token: sesion.token, user: sesion.user, datos: datosParaUsuario_(sesion.user) } });
     }
+    if (String(req.action).indexOf('v2.') === 0) return jsonOut_({ ok: true, data: v2Accion_(req) }); // Trayectoria v2 (V2.gs)
     var propia = function (t) { return Object.prototype.hasOwnProperty.call(t, req.action) ? t[req.action] : null; };
     if (propia(PUBLICAS_EXTRA)) return jsonOut_({ ok: true, data: propia(PUBLICAS_EXTRA)(req) });
     var user = autenticarSesionTray_(req);
