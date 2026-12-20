@@ -319,7 +319,7 @@ window.app = {
   /** Ingreso + datos en una consulta. Si el servidor aún no tiene «entrar» (sin publicar), usa el ingreso anterior. */
   async entrarConGoogle(credential) {
     try { return await API.call('entrar', { credential }); }
-    catch (e) { if (e.code !== 'NO_MIGRADA') throw e; return API.call('loginGoogle', { credential }); }
+    catch (e) { if (e.code !== 'NO_MIGRADA' && e.code !== 'AUTH') throw e; return API.call('loginGoogle', { credential }); } // servidor sin 'entrar' (versión anterior): responde AUTH o NO_MIGRADA
   },
   async handleGoogle(res) {
     const done = ui.busy('Ingresando', 'Verificando su cuenta institucional...');

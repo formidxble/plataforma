@@ -328,6 +328,7 @@ const DB = {
     const d = DB._precargado || await API.call('getAll');
     DB._precargado = null;
     if (d.opciones) State.loginOptions = { ...State.loginOptions, ...d.opciones };
+    else if (!State.demo && !DB._cfgPedida) { DB._cfgPedida = true; try { State.loginOptions = { ...State.loginOptions, ...await API.call('bootstrap') }; } catch (e) {} } // servidor anterior: getAll sin configuración
     Object.entries(STORE).forEach(([col, key]) => { State[key] = d[col] || []; });
     State.variables = { ...INIT_VARS, ...(d.variables || {}) };
     if (d.me) State.currentUser = d.me;
