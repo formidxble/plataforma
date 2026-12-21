@@ -34,7 +34,7 @@ Object.assign(P, {
 
   /** Unidades a partir de las asignaciones (se recalcula cuando cambian los datos). */
   unidades() {
-    const firma = S.asignaciones.length + ':' + S.asignaciones.reduce((m, a) => Math.max(m, a._upd || 0), 0) + ':' + S.asignaturas.reduce((m, a) => Math.max(m, a._upd || 0), 0) + ':' + S.cursos.reduce((m, a) => Math.max(m, a._upd || 0), 0);
+    const firma = S.asignaciones.length + ':' + S.asignaciones.reduce((m, a) => Math.max(m, a._upd || 0), 0) + ':' + S.asignaturas.reduce((m, a) => Math.max(m, a._upd || 0), 0) + ':' + S.cursos.reduce((m, a) => Math.max(m, a._upd || 0), 0) + ':' + S.espacios.reduce((m, a) => Math.max(m, a._upd || 0), 0);
     if (this._uFirma === firma && this._u) return this._u;
     const map = new Map();
     S.asignaciones.forEach(a => {
