@@ -188,7 +188,7 @@ Object.assign(P, {
     const f = S.filtro.asig = S.filtro.asig || { ciclo: ciclos[1] || ciclos[0] };
     const tabs = `<div class="tabs" role="tablist">${[...ciclos, 'Franjas y electivos'].map(c => `<button class="tab" role="tab" aria-selected="${f.ciclo === c}" onclick="S.filtro.asig.ciclo=${jsq(c)}; P.render()">${esc(c)}</button>`).join('')}</div>`;
     const head = `<header class="page__head"><div><h1>Asignación de profesores</h1><p class="lede">Reemplaza la hoja SR: cada celda es una asignatura del curso con su docente y horas. Haga clic para editar; use "+" para dividir entre dos docentes o agregar horas SEP/PIE.</p></div>
-      <div class="row-actions"><button class="btn" onclick="P.editarAsignacion('', {})">${ico('plus')}Nueva asignación</button></div></header>`;
+      <div class="row-actions"><button class="btn" onclick="P.imprimirAsignacionCiclo(${jsq(f.ciclo)})">${ico('printer')}Imprimir ${f.ciclo === 'Franjas y electivos' ? 'franjas' : 'ciclo'} (Oficio)</button><button class="btn" onclick="P.imprimirAsignacionTodos()">${ico('printer')}Imprimir todos los ciclos</button><button class="btn btn--primary" onclick="P.editarAsignacion('', {})">${ico('plus')}Nueva asignación</button></div></header>`;
     if (f.ciclo === 'Franjas y electivos') return head + tabs + this.vistaFranjas();
     const cursos = Q.cursos().filter(c => c.ciclo === f.ciclo);
     const ids = new Set(cursos.map(c => String(c.id)));

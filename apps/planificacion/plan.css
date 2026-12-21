@@ -126,6 +126,26 @@ tr.is-muted > td, tr.is-muted > th { color: var(--color-muted); }
 .pl-firmas > div { flex: 1; max-width: 6cm; }
 .pl-firmas__l { display: block; border-top: 1px solid var(--doc-ink); margin-bottom: 3px; }
 
+/* entrega de carga simplificada ("Propuesta <año>") */
+.pl-doc--propuesta { display: flex; flex-direction: column; min-height: 25cm; }
+.pl-prop-head { text-align: left; margin-bottom: 0.55cm; border-bottom: 1px solid var(--doc-rule); padding-bottom: 0.3cm; }
+.pl-prop-col { margin: 0; font-size: 11.5pt; font-weight: 700; color: var(--doc-ink); }
+.pl-prop-utp { margin: 2px 0 0; font-size: 9.5pt; color: var(--doc-muted); }
+.pl-prop-title { margin: 0.35cm 0 0; font-size: 15pt; font-weight: 700; text-align: left; color: var(--doc-ink); }
+.pl-prop-kv th { width: 20%; }
+.pl-prop-horas { max-width: 9cm; }
+.pl-prop-foot { margin-top: auto; padding-top: 0.6cm; border-top: 1px solid var(--doc-rule); font-size: 8.5pt; color: var(--doc-muted); text-align: left; }
+
+/* asignación por ciclo en hoja oficio horizontal (33 × 21,6 cm) */
+.pl-doc--oficio { width: 31.6cm; min-height: 19.5cm; display: flex; flex-direction: column; padding: 0.6cm; }
+.pl-oficio-head { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; border-bottom: 1.5px solid var(--doc-ink); padding-bottom: 0.2cm; margin-bottom: 0.35cm; font-size: 10pt; color: var(--doc-ink); }
+.pl-oficio-tbl { width: 100%; border-collapse: collapse; font-size: 7pt; line-height: 1.2; }
+.pl-oficio-tbl th, .pl-oficio-tbl td { padding: 2px 3px; border: 1px solid var(--doc-rule); vertical-align: top; }
+.pl-oficio-tbl thead th { background: var(--doc-fill); text-align: center; font-size: 7.2pt; white-space: nowrap; }
+.pl-oficio-cur { white-space: nowrap; text-align: left; background: var(--doc-fill); font-size: 7.5pt; }
+.pl-oficio-tbl .is-sin { background: #fff3cd; }
+.pl-oficio-tot th { background: var(--doc-fill); font-weight: 700; }
+
 /* impresión: solo el documento elegido */
 #pl-print { display: none; }
 @media print {
@@ -133,6 +153,8 @@ tr.is-muted > td, tr.is-muted > th { color: var(--color-muted); }
   body.is-printing > *:not(#pl-print) { display: none !important; }
   body.is-printing #pl-print { display: block; }
   #pl-print .pl-doc { width: auto; min-height: 0; padding: 0; box-shadow: none; page-break-after: always; break-after: page; }
+  #pl-print .pl-doc.pl-doc--propuesta { min-height: 25.5cm; }
+  #pl-print .pl-doc.pl-doc--oficio { width: 100%; min-height: 19.8cm; padding: 0; }
   #pl-print .pl-doc:last-child { page-break-after: auto; break-after: auto; }
   #pl-print .pl-grid tr, #pl-print .doc-table tr { page-break-inside: avoid; }
   body:not(.is-printing) .pl-doc-wrap { padding: 0; background: none; }
