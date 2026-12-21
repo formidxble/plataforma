@@ -118,6 +118,72 @@ Object.assign(P, {
     this.imprimir(html, `Asignación ${DB.cfg().anio} por ciclo`, { oficio: true });
   },
 
+  /** Planilla imprimible de Docentes y carga (respeta el filtro activo en pantalla). */
+  docDocentesCarga() {
+    const cfg = DB.cfg();
+    const fecha = fmtFecha(hoy());
+    const f = S.filtro.doc || { q: '', est: '' };
+    const q = norm(f.q);
+    let lista = Q.docentes().map(d => ({ d, c: this.cargaDocente(d.id) }));
+    if (q) lista = lista.filter(x => norm(`${x.d.nombre} ${x.d.codigo} ${x.d.depto} ${x.d.ciclo}`).includes(q));
+    if (f.est === 'sobre') lista = lista.filter(x => x.c.contrato && x.c.aula > x.c.max);
+    if (f.est === 'bajo') lista = lista.filter(x => x.c.aula < x.c.max);
+    if (f.est === 'vacante') lista = lista.filter(x => x.d.vacante);
+    if (f.est === 'sin') lista = lista.filter(x => !x.c.aula);
+    const filtrosTxt = [];
+    const estNom = { sobre: 'Sobre el máximo', bajo: 'Con horas disponibles', sin: 'Sin horas de aula', vacante: 'Vacantes' }[f.est];
+    if (estNom) filtrosTxt.push(estNom);
+    if (f.q) filtrosTxt.push(`"${f.q}"`);
+    const estTxt = x => x.d.vacante ? 'Vacante' : !x.c.contrato ? 'Sin contrato' : x.c.aula > x.c.max ? `+${fmtN(-x.c.dif)} sobre máx.` : x.c.dif > 0 ? `${fmtN(x.c.dif)} disp.` : 'Completo';
+    const sum = fn => lista.reduce((t, x) => t + num(fn(x)), 0);
+    return `<article class="doc pl-doc pl-doc--oficio">
+      <header class="pl-oficio-head">
+        <div><strong>${esc(cfg.colegio || 'Colegio Marina de Chile')}</strong> · UTP</div>
+        <div><strong>Docentes y carga ${esc(cfg.anio)}${filtrosTxt.length ? ' · ' + esc(filtrosTxt.join(' · ')) : ''}</strong> (${lista.length})</div>
+        <div>${esc(fecha)}</div>
+      </header>
+      <table class="doc-table pl-oficio-tbl">
+        <thead><tr>
+          <th class="num" style="width:3%">#</th><th>Docente</th><th>Depto. · ciclo</th><th>Jefatura ${esc(cfg.anio)}</th>
+          <th class="num">SR</th><th class="num">SEP</th><th class="num">PIE</th><th class="num">Contrato</th>
+          <th class="num">Máx. aula</th><th class="num">Aula asig.</th><th class="num">Crono</th><th>Estado</th>
+        </tr></thead>
+        <tbody>
+          ${lista.map((x, i) => `<tr>
+            <td class="num">${i + 1}</td>
+            <td><strong>${esc(x.d.nombre || x.d.codigo)}</strong>${x.d.codigo ? ` <span class="small">(${esc(x.d.codigo)})</span>` : ''}</td>
+            <td>${esc([x.d.depto, x.d.ciclo].filter(Boolean).join(' · '))}</td>
+            <td>${esc(Q.jefatura(x.d.id))}</td>
+            <td class="num">${fmtN(Q.contratoTipo(x.d, 'SR')) || ''}</td>
+            <td class="num">${fmtN(Q.contratoTipo(x.d, 'SEP')) || ''}</td>
+            <td class="num">${fmtN(Q.contratoTipo(x.d, 'PIE')) || ''}</td>
+            <td class="num"><strong>${fmtN(x.c.contrato)}</strong></td>
+            <td class="num">${x.c.max}</td>
+            <td class="num">${fmtN(x.c.aula)}</td>
+            <td class="num">${fmtN(x.c.crono)}</td>
+            <td class="${x.c.contrato && x.c.aula > x.c.max ? 'is-sin' : ''}">${esc(estTxt(x))}</td>
+          </tr>`).join('')}
+          <tr class="pl-oficio-tot">
+            <th colspan="4" style="text-align:right">Total (${lista.length} docentes)</th>
+            <th class="num">${fmtN(sum(x => Q.contratoTipo(x.d, 'SR')))}</th>
+            <th class="num">${fmtN(sum(x => Q.contratoTipo(x.d, 'SEP')))}</th>
+            <th class="num">${fmtN(sum(x => Q.contratoTipo(x.d, 'PIE')))}</th>
+            <th class="num">${fmtN(sum(x => x.c.contrato))}</th>
+            <th></th>
+            <th class="num">${fmtN(sum(x => x.c.aula))}</th>
+            <th class="num">${fmtN(sum(x => x.c.crono))}</th>
+            <th></th>
+          </tr>
+        </tbody>
+      </table>
+      <footer class="pl-prop-foot">Fecha: ${esc(fecha)} · Información propuesta sujeta a modificaciones.</footer>
+    </article>`;
+  },
+  imprimirDocentesCarga() {
+    if (!S.docentes.length) return toast('No hay docentes para imprimir.', 'error');
+    this.imprimir(this.docDocentesCarga(), `Docentes y carga ${DB.cfg().anio}`, { oficio: true });
+  },
+
   // ===================================================================
   // HORARIO DEL DOCENTE (lectivo + bloques no lectivos + colación)
   // ===================================================================
