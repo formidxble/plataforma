@@ -33,6 +33,46 @@
 .pl-tabla-doc tbody td:first-child { position: sticky; left: 0; z-index: 1; background: var(--color-paper); max-width: 17rem; }
 .pl-tabla-doc tbody tr:hover td:first-child { background: #fafbfd; }
 
+/* estilo hoja de cálculo para Docentes y carga */
+.pl-sheet { border-collapse: separate; border-spacing: 0; font-size: 12.5px; }
+.pl-sheet th, .pl-sheet td { padding: 3px 7px; border-right: 1px solid var(--color-rule); border-bottom: 1px solid var(--color-rule); white-space: nowrap; height: 26px; }
+.pl-sheet th:last-child, .pl-sheet td:last-child { border-right: 0; }
+.pl-sheet tbody tr:nth-child(even) > td { background: #fafbfd; }
+.pl-sheet tbody tr:nth-child(even) > td:first-child { background: #fafbfd; }
+.pl-sheet tbody tr:hover > td { background: #f1f5f9 !important; }
+.pl-sheet-nom { max-width: 17rem; overflow: hidden; text-overflow: ellipsis; }
+.pl-sheet .pl-doc-nom { font-weight: 500; color: var(--color-ink); text-decoration: none; }
+.pl-sheet .pl-doc-nom:hover { text-decoration: underline; color: var(--color-accent); }
+.pl-sheet tfoot th { position: sticky; bottom: 0; z-index: 3; background: var(--color-paper-2); border-top: 2px solid var(--color-rule); font-weight: 700; }
+.pl-sheet tfoot th:first-child { left: 0; z-index: 5; }
+.pl-sheet .t-actions { padding: 1px 4px; }
+.pl-sheet .icon-btn--sm { width: 22px; height: 22px; padding: 2px; }
+.pl-sheet .icon-btn--sm .ico { width: 13px; height: 13px; }
+
+/* colores claros de columnas + puntos SR / SEP / PIE */
+.pl-sheet th.pl-col-ped, .pl-sheet td.pl-col-ped { background: #eef5ff !important; }
+.pl-sheet th.pl-col-req, .pl-sheet td.pl-col-req { background: #e8f1fe !important; }
+.pl-sheet th.pl-col-sr, .pl-sheet td.pl-col-sr { background: #f1fbf4 !important; }
+.pl-sheet th.pl-col-sep, .pl-sheet td.pl-col-sep { background: #fff3f3 !important; }
+.pl-sheet th.pl-col-pie, .pl-sheet td.pl-col-pie { background: #f5f1ff !important; }
+.pl-sheet tbody tr:hover > td.pl-col-ped, .pl-sheet tbody tr:hover > td.pl-col-req { background: #dceafe !important; }
+.pl-cell-click { cursor: pointer; }
+.pl-cell-click:hover { text-decoration: underline; }
+.pl-dot { display: inline-block; width: 8px; height: 8px; border-radius: 999px; margin-right: 4px; vertical-align: middle; }
+.pl-dot--sr { background: #16a34a; }
+.pl-dot--sep { background: #dc2626; }
+.pl-dot--pie { background: #7c3aed; }
+
+/* popup flotante de asignaturas por docente */
+.pl-pop { position: fixed; z-index: 300; width: 340px; max-width: calc(100vw - 16px); max-height: 55vh; overflow: auto; background: var(--color-paper); border: 1px solid var(--color-rule); border-radius: 10px; box-shadow: 0 10px 30px rgb(15 23 42 / 0.18); padding: 8px 10px; font-size: 12px; }
+.pl-pop__head { display: flex; justify-content: space-between; align-items: start; gap: 8px; padding-bottom: 6px; margin-bottom: 6px; border-bottom: 1px solid var(--color-rule); }
+.pl-pop__tbl { width: 100%; border-collapse: collapse; font-size: 12px; }
+.pl-pop__tbl th, .pl-pop__tbl td { padding: 3px 5px; border-bottom: 1px solid var(--color-rule); text-align: left; }
+.pl-pop__tbl thead th { font-size: 11px; color: var(--color-muted); font-weight: 600; }
+.pl-pop__tbl tbody tr { cursor: pointer; }
+.pl-pop__tbl tbody tr:hover { background: #eef5ff; }
+.pl-pop__tbl tbody tr:last-child td { border-bottom: 0; }
+
 /* listas */
 .pl-lista { margin: 0; padding: 0; list-style: none; display: grid; gap: 0.35rem; font-size: var(--text-sm); }
 .pl-lista li { display: flex; gap: var(--space-xs); align-items: baseline; flex-wrap: wrap; }

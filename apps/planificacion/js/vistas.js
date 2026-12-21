@@ -23,7 +23,7 @@ Object.assign(P, {
     document.title = `${(VISTAS.find(v => v[0] === S.vista) || VISTAS[0])[1]} · Mantenimiento ${DB.cfg().anio}`;
     this.marcarEstado(); icons();
   },
-  ir(v) { S.vista = v; S.hsel = null; S.hmask = false; try { sessionStorage.setItem('plan2027:vista', v); } catch (e) { /* bloqueado */ } document.body.classList.remove('nav-open'); this.render(); window.scrollTo(0, 0); },
+  ir(v) { this.cerrarPopupHoras?.(); S.vista = v; S.hsel = null; S.hmask = false; try { sessionStorage.setItem('plan2027:vista', v); } catch (e) { /* bloqueado */ } document.body.classList.remove('nav-open'); this.render(); window.scrollTo(0, 0); },
   marcarEstado() {
     const b = el('p-estado'); if (!b) return;
     const pend = S.dirty.size + S.borrados.length;
@@ -113,29 +113,115 @@ Object.assign(P, {
   vista_docentes() {
     const f = S.filtro.doc = S.filtro.doc || { q: '', est: '' };
     const q = norm(f.q);
-    let lista = Q.docentes().map(d => ({ d, c: this.cargaDocente(d.id) }));
+    let lista = Q.docentes().map(d => {
+      const c = this.cargaDocente(d.id);
+      const req = c.aula ? contratoDeAula(c.aula) : 0;
+      const excede = c.aula > 0 && req === null;
+      return { d, c, req: excede ? Math.ceil(c.crono) : (req || 0), excede };
+    });
     if (q) lista = lista.filter(x => norm(`${x.d.nombre} ${x.d.codigo} ${x.d.depto} ${x.d.ciclo}`).includes(q));
     if (f.est === 'sobre') lista = lista.filter(x => x.c.contrato && x.c.aula > x.c.max);
     if (f.est === 'bajo') lista = lista.filter(x => x.c.aula < x.c.max);
     if (f.est === 'vacante') lista = lista.filter(x => x.d.vacante);
     if (f.est === 'sin') lista = lista.filter(x => !x.c.aula);
-    const estado = x => x.d.vacante ? chip('Vacante', 'warn') : !x.c.contrato ? chip('Sin contrato', 'warn') : x.c.aula > x.c.max ? chip(`+${fmtN(-x.c.dif)} sobre máx.`, 'proto') : x.c.dif > 0 ? chip(`${fmtN(x.c.dif)} disp.`, 'neutral') : chip('Completo', 'conv');
-    return `<header class="page__head"><div><h1>Docentes y carga</h1><p class="lede">Horas de contrato (SR/SEP/PIE) y carga de aula calculada automáticamente desde Asignación (SR) y PIE.</p></div>
+    const estado = x => x.d.vacante ? chip('Vacante', 'warn') : !x.c.contrato ? chip('Sin contrato', 'warn') : x.c.aula > x.c.max ? chip(`+${fmtN(-x.c.dif)} sobre`, 'proto') : x.c.dif > 0 ? chip(`${fmtN(x.c.dif)} disp.`, 'neutral') : chip('OK', 'conv');
+    const sum = fn => lista.reduce((t, x) => t + num(fn(x)), 0);
+    return `<header class="page__head"><div><h1>Docentes y carga</h1><p class="lede">Vista tipo planilla: haga clic en <strong>Hrs. Ped.</strong> o <strong>Req. SR</strong> para ver las asignaturas que generan esas horas.</p></div>
       <div class="row-actions"><button class="btn" onclick="P.imprimirDocentesCarga()">${ico('printer')}Imprimir</button><button class="btn btn--primary" onclick="P.editarDocente('')">${ico('user-plus')}Nuevo docente</button></div></header>
-      <section class="panel"><div class="filters pl-filtros">${field('Buscar', `<input type="search" class="input input--sm" value="${esc(f.q)}" placeholder="Nombre, código, departamento" oninput="S.filtro.doc.q=this.value; clearTimeout(P._qt); P._qt=setTimeout(()=>{P.render(); const i=document.querySelector('.pl-filtros input'); i.focus(); i.setSelectionRange(i.value.length,i.value.length)},300)">`)}
+      <section class="panel"><div class="filters pl-filtros">${field('Buscar', `<input type="search" class="input input--sm" value="${esc(f.q)}" placeholder="Nombre, departamento, ciclo" oninput="S.filtro.doc.q=this.value; clearTimeout(P._qt); P._qt=setTimeout(()=>{P.render(); const i=document.querySelector('.pl-filtros input'); i.focus(); i.setSelectionRange(i.value.length,i.value.length)},300)">`)}
         <div class="segs" role="group" aria-label="Filtro">${[['', 'Todos'], ['sobre', 'Sobre el máximo'], ['bajo', 'Con horas disponibles'], ['sin', 'Sin horas de aula'], ['vacante', 'Vacantes']].map(([v, t]) => `<button class="seg" aria-pressed="${f.est === v}" onclick="S.filtro.doc.est='${v}'; P.render()">${t}</button>`).join('')}</div></div>
-      ${lista.length ? `<div class="table-wrap pl-sticky-wrap"><table class="table table--dense pl-dense pl-tabla-doc"><thead><tr><th>Docente</th><th>Depto. · ciclo</th><th>Jef. ${esc(String(DB.cfg().anio).slice(2))}</th><th class="t-num" title="Contrato Subvención Regular">Ctto SR</th><th class="t-num" title="Contrato SEP">Ctto SEP</th><th class="t-num" title="Contrato PIE">Ctto PIE</th><th class="t-num" title="Total horas de contrato">Contrato</th><th class="t-num" title="Máximo de aula según tabla 65/35">Máx.</th><th class="t-num" title="Horas pedagógicas de aula calculadas desde cursos asignados">Aula asig.</th><th class="t-num" title="Equivalente cronológico de las horas de aula">Crono</th><th>Estado</th><th class="t-actions"></th></tr></thead><tbody>
+      ${lista.length ? `<div class="table-wrap pl-sticky-wrap"><table class="table table--dense pl-dense pl-sheet pl-tabla-doc"><thead><tr>
+        <th>Docente</th>
+        <th class="t-num pl-col-ped" title="Horas pedagógicas asignadas (clic en celda para ver asignaturas)">Hrs. Ped.</th>
+        <th class="t-num pl-col-req" title="Horas de contrato SR requeridas según tabla 65/35 (clic en celda para ver asignaturas)">Req. SR</th>
+        <th class="t-num pl-col-sr"><span class="pl-dot pl-dot--sr" aria-hidden="true"></span>SR</th>
+        <th class="t-num pl-col-sep"><span class="pl-dot pl-dot--sep" aria-hidden="true"></span>SEP</th>
+        <th class="t-num pl-col-pie"><span class="pl-dot pl-dot--pie" aria-hidden="true"></span>PIE</th>
+        <th class="t-num">Total</th>
+        <th>Depto. · ciclo</th>
+        <th>Jef. ${esc(String(DB.cfg().anio).slice(2))}</th>
+        <th>Estado</th>
+        <th class="t-actions"></th>
+      </tr></thead><tbody>
         ${lista.map(x => {
-          const desglose = [x.c.porTipo.SR ? `SR ${fmtN(x.c.porTipo.SR)}` : '', x.c.porTipo.SEP ? `SEP ${fmtN(x.c.porTipo.SEP)}` : '', x.c.porTipo.PIE ? `PIE ${fmtN(x.c.porTipo.PIE)}` : ''].filter(Boolean);
-          const muestraDesglose = x.c.porTipo.SEP > 0 || x.c.porTipo.PIE > 0;
-          const cursosTip = x.c.lista.length ? x.c.lista.map(a => this.textoAsignacion(a)).join('\n') : 'Sin cursos asignados';
-          return `<tr class="${x.d.vacante ? 'is-muted' : ''}"><td><button class="link-btn pl-doc-nom" onclick="P.editarDocente('${esc(x.d.id)}')">${esc(x.d.nombre || x.d.codigo)}</button><span class="cell-sub num">${esc(x.d.codigo || '')}${x.d.correo ? ' · ' + esc(x.d.correo) : ''}</span></td><td class="small">${esc([x.d.depto, x.d.ciclo].filter(Boolean).join(' · '))}</td><td class="small">${esc(Q.jefatura(x.d.id))}</td>
-          <td class="t-num num">${fmtN(Q.contratoTipo(x.d, 'SR')) || ''}</td><td class="t-num num">${fmtN(Q.contratoTipo(x.d, 'SEP')) || ''}</td><td class="t-num num">${fmtN(Q.contratoTipo(x.d, 'PIE')) || ''}</td><td class="t-num num"><strong>${fmtN(x.c.contrato)}</strong>${x.d.contratoAnterior !== undefined && x.d.contratoAnterior !== x.c.contrato ? `<span class="cell-sub" title="Contrato ${esc(S.anio - 1)}: ${fmtN(x.d.contratoAnterior)}">${x.c.contrato > x.d.contratoAnterior ? '+' : ''}${fmtN(x.c.contrato - x.d.contratoAnterior)}</span>` : ''}</td><td class="t-num num">${x.c.max}</td>
-          <td class="t-num num" title="${esc(cursosTip)}"><strong>${fmtN(x.c.aula)}</strong>${muestraDesglose ? `<span class="cell-sub">${esc(desglose.join(' · '))}</span>` : x.c.lista.length ? `<span class="cell-sub">${x.c.lista.length} asig.</span>` : ''}</td><td class="t-num num">${fmtN(x.c.crono)}</td><td>${estado(x)}</td>
-          <td class="t-actions"><div class="row-actions"><button class="icon-btn icon-btn--sm" title="Editar docente y ver cursos" aria-label="Editar" onclick="P.editarDocente('${esc(x.d.id)}')">${ico('pencil')}</button><button class="icon-btn icon-btn--sm" title="Horario" aria-label="Horario" onclick="S.sel.docente='${esc(x.d.id)}'; P.ir('docente')">${ico('calendar')}</button><button class="icon-btn icon-btn--sm" title="Entrega de carga" aria-label="Entrega de carga" onclick="S.sel.docente='${esc(x.d.id)}'; P.ir('entrega')">${ico('file-signature')}</button></div></td></tr>`;
+          const sr = Q.contratoTipo(x.d, 'SR'), sep = Q.contratoTipo(x.d, 'SEP'), pie = Q.contratoTipo(x.d, 'PIE');
+          return `<tr class="${x.d.vacante ? 'is-muted' : ''}">
+            <td class="pl-sheet-nom"><button class="link-btn pl-doc-nom" onclick="P.editarDocente('${esc(x.d.id)}')">${esc(x.d.nombre || x.d.codigo)}</button></td>
+            <td class="t-num num pl-col-ped pl-cell-click" onclick="P.abrirPopupHoras('${esc(x.d.id)}', event)" title="Clic para ver asignaturas">${x.c.aula ? `<strong>${fmtN(x.c.aula)}</strong>` : '<span class="muted">0</span>'}</td>
+            <td class="t-num num pl-col-req pl-cell-click" ${x.excede ? 'data-level="high"' : ''} onclick="P.abrirPopupHoras('${esc(x.d.id)}', event)" title="Clic para ver asignaturas">${x.req ? (x.excede ? `>${fmtN(x.req)}` : fmtN(x.req)) : '<span class="muted">0</span>'}</td>
+            <td class="t-num num pl-col-sr">${sr ? fmtN(sr) : ''}</td>
+            <td class="t-num num pl-col-sep">${sep ? fmtN(sep) : ''}</td>
+            <td class="t-num num pl-col-pie">${pie ? fmtN(pie) : ''}</td>
+            <td class="t-num num"><strong>${x.c.contrato ? fmtN(x.c.contrato) : ''}</strong></td>
+            <td class="small">${esc([x.d.depto, x.d.ciclo].filter(Boolean).join(' · '))}</td>
+            <td class="small">${esc(Q.jefatura(x.d.id))}</td>
+            <td>${estado(x)}</td>
+            <td class="t-actions"><div class="row-actions"><button class="icon-btn icon-btn--sm" title="Editar docente" aria-label="Editar" onclick="P.editarDocente('${esc(x.d.id)}')">${ico('pencil')}</button><button class="icon-btn icon-btn--sm" title="Horario" aria-label="Horario" onclick="S.sel.docente='${esc(x.d.id)}'; P.ir('docente')">${ico('calendar')}</button><button class="icon-btn icon-btn--sm" title="Entrega de carga" aria-label="Entrega de carga" onclick="S.sel.docente='${esc(x.d.id)}'; P.ir('entrega')">${ico('file-signature')}</button></div></td>
+          </tr>`;
         }).join('')}
-        </tbody></table></div>` : empty('users-round', S.docentes.length ? 'Ningún docente coincide con el filtro.' : 'Importe la DOTACIÓN o agregue docentes.')}
-      <p class="note small">${ico('info')}<strong>Ctto SR / SEP / PIE</strong> son las horas de contrato del docente; <strong>Aula asig.</strong> y <strong>Crono</strong> se recalculan automáticamente al modificar cursos en Asignación (SR) o PIE. Pase el mouse sobre "Aula asig." o haga clic en el docente para ver el detalle de sus cursos.</p></section>`;
+        </tbody><tfoot><tr class="pl-sheet-tot">
+          <th>Total (${lista.length})</th>
+          <th class="t-num num pl-col-ped">${fmtN(sum(x => x.c.aula))}</th>
+          <th class="t-num num pl-col-req">${fmtN(sum(x => x.req))}</th>
+          <th class="t-num num pl-col-sr">${fmtN(sum(x => Q.contratoTipo(x.d, 'SR')))}</th>
+          <th class="t-num num pl-col-sep">${fmtN(sum(x => Q.contratoTipo(x.d, 'SEP')))}</th>
+          <th class="t-num num pl-col-pie">${fmtN(sum(x => Q.contratoTipo(x.d, 'PIE')))}</th>
+          <th class="t-num num">${fmtN(sum(x => x.c.contrato))}</th>
+          <th colspan="4"></th>
+        </tr></tfoot></table></div>` : empty('users-round', S.docentes.length ? 'Ningún docente coincide con el filtro.' : 'Importe la DOTACIÓN o agregue docentes.')}
+      </section>`;
+  },
+
+  abrirPopupHoras(docId, ev) {
+    ev?.stopPropagation?.();
+    this.cerrarPopupHoras();
+    const d = Q.docente(docId); if (!d) return;
+    const c = this.cargaDocente(docId);
+    const req = c.aula ? (contratoDeAula(c.aula) ?? `>${Math.ceil(c.crono)}`) : 0;
+    const filas = [...c.lista].sort((a, b) => (Q.curso(this.cursosDe(a)[0])?.orden ?? 99) - (Q.curso(this.cursosDe(b)[0])?.orden ?? 99) || (Q.asig(a.asignatura)?.orden ?? 99) - (Q.asig(b.asignatura)?.orden ?? 99));
+    const pop = document.createElement('div');
+    pop.id = 'pl-pop-horas';
+    pop.className = 'pl-pop';
+    pop.setAttribute('role', 'dialog');
+    pop.setAttribute('aria-label', `Asignaturas de ${d.nombre || d.codigo}`);
+    const cursosTxt = a => { const cs = this.cursosDe(a); return cs.length > 2 ? this.resumirCursos(cs) : cs.map(x => Q.nombreCurso(x)).join(', '); };
+    const dotCls = t => t === 'SEP' ? 'pl-dot--sep' : t === 'PIE' ? 'pl-dot--pie' : 'pl-dot--sr';
+    pop.innerHTML = `<div class="pl-pop__head">
+        <div><strong>${esc(d.nombre || d.codigo)}</strong><div class="small muted">${fmtN(c.aula)} h ped. · ${esc(req)} h req. SR</div></div>
+        <button type="button" class="icon-btn icon-btn--sm" aria-label="Cerrar" onclick="P.cerrarPopupHoras()">${ico('x')}</button>
+      </div>
+      ${filas.length ? `<table class="pl-pop__tbl"><thead><tr><th>Curso</th><th>Asignatura</th><th class="t-num">Hrs</th></tr></thead><tbody>
+        ${filas.map(a => `<tr onclick="P.cerrarPopupHoras(); P.editarAsignacion('${esc(a.id)}')" title="Clic para editar asignación">
+          <td>${esc(cursosTxt(a))}</td>
+          <td><span class="pl-dot ${dotCls(a.tipo || 'SR')}" title="${esc(a.tipo || 'SR')}"></span>${esc(Q.asig(a.asignatura)?.corto || Q.asig(a.asignatura)?.nombre || a.asignatura)}${a.nombre ? ` · ${esc(a.nombre)}` : ''}</td>
+          <td class="t-num num"><strong>${fmtN(a.horas)}</strong></td></tr>`).join('')}
+      </tbody></table>` : '<p class="small muted" style="margin:0.4rem 0">Sin asignaturas asignadas.</p>'}`;
+    document.body.appendChild(pop);
+    icons();
+    // Posicionar junto a la celda clicada sin salirse de la pantalla
+    const rect = ev?.currentTarget?.getBoundingClientRect?.();
+    if (rect && typeof window !== 'undefined' && window.innerWidth) {
+      const pw = Math.min(360, window.innerWidth - 16);
+      const left = Math.max(8, Math.min(rect.left, window.innerWidth - pw - 8));
+      const spaceBelow = window.innerHeight - rect.bottom;
+      pop.style.left = left + 'px';
+      if (spaceBelow < 220 && rect.top > spaceBelow) {
+        pop.style.bottom = (window.innerHeight - rect.top + 4) + 'px';
+      } else {
+        pop.style.top = (rect.bottom + 4) + 'px';
+      }
+    }
+    this._popOut = e => { if (!pop.contains(e.target)) this.cerrarPopupHoras(); };
+    this._popKey = e => { if (e.key === 'Escape') this.cerrarPopupHoras(); };
+    setTimeout(() => {
+      document.addEventListener('click', this._popOut);
+      document.addEventListener('keydown', this._popKey);
+    }, 0);
+  },
+  cerrarPopupHoras() {
+    el('pl-pop-horas')?.remove();
+    if (this._popOut) { document.removeEventListener('click', this._popOut); this._popOut = null; }
+    if (this._popKey) { document.removeEventListener('keydown', this._popKey); this._popKey = null; }
   },
 
   editarDocente(id) {
