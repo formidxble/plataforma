@@ -12,6 +12,51 @@ const VISTAS = [
   ['entrega', 'Entrega de carga', 'file-signature'], ['config', 'Año, respaldo y plataforma', 'database']
 ];
 
+// Oferta oficial de electivos (currículum MINEDUC · 3° y 4° medio, sin datos personales)
+const ELECTIVOS_2027_OFERTA = [
+  {
+    franja: 'Electivo 1', horas: 6, opciones: [
+      { nombre: 'Ciencias de la salud', aliases: ['ciencias de la salud', 'salud'], areas: ['biol'] },
+      { nombre: 'Economía y sociedad', aliases: ['economia y sociedad', 'economia'], areas: ['hist'] },
+      { nombre: 'Física', aliases: ['fisica'], areas: ['fis', 'biol'] },
+      { nombre: 'Límites y derivadas', aliases: ['limites', 'derivadas', 'integrales', 'calculo'], areas: ['mat'] },
+      { nombre: 'Probabilidad y estadística', aliases: ['probabil', 'estadist'], areas: ['mat'] },
+      { nombre: 'Taller de literatura', aliases: ['taller de literatura', 'literatura'], areas: ['leng'] },
+      { nombre: 'Filosofía política', aliases: ['filosofia politica', 'politica'], areas: ['fil', 'hist'] }
+    ]
+  },
+  {
+    franja: 'Electivo 2', horas: 6, opciones: [
+      { nombre: 'Artes visuales, audiovisuales y multimediales', aliases: ['audiovisual', 'multimed', 'aav', 'artes visuales'], areas: ['art'] },
+      { nombre: 'Ciencias del ejercicio físico', aliases: ['ejercicio fisico', 'ejercicio'], areas: ['efis'] },
+      { nombre: 'Diseño y arquitectura', aliases: ['diseno y arquitectura', 'arquitectura', 'diseno'], areas: ['tec', 'art'] },
+      { nombre: 'Expresión corporal', aliases: ['expresion corporal', 'corporal'], areas: ['efis', 'art'] },
+      { nombre: 'Interpretación musical', aliases: ['interpretacion musical', 'interpretacion'], areas: ['mus'] },
+      { nombre: 'Teatro', aliases: ['teatro'], areas: ['art', 'leng', 'efis', 'mus'] },
+      { nombre: 'Composición musical', aliases: ['composicion musical', 'composicion'], areas: ['mus'] }
+    ]
+  },
+  {
+    franja: 'Electivo 3', horas: 6, opciones: [
+      { nombre: 'Biología molecular y celular', aliases: ['molecular', 'celular'], areas: ['biol'] },
+      { nombre: 'Biología de los ecosistemas', aliases: ['ecosistema', 'ecosistemas'], areas: ['biol'] },
+      { nombre: 'Danza', aliases: ['danza'], areas: ['efis', 'art'] },
+      { nombre: 'Estética', aliases: ['estetica'], areas: ['fil', 'art'] },
+      { nombre: 'Lectura y escritura especializada', aliases: ['lectura y escritura', 'especializada', 'lee'], areas: ['leng'] },
+      { nombre: 'Pensamiento computacional', aliases: ['pensamiento computacional', 'computacional', 'programacion'], areas: ['mat', 'tec'] },
+      { nombre: 'Diseño y arquitectura', aliases: ['diseno y arquitectura', 'arquitectura', 'diseno'], areas: ['tec', 'art'] }
+    ]
+  },
+  {
+    franja: 'Electivo 4', horas: 2, opcional: true, opciones: [
+      { nombre: 'Artes visuales', aliases: ['artes visuales'], areas: ['art'] },
+      { nombre: 'Música', aliases: ['musica'], areas: ['mus'] },
+      { nombre: 'Historia', aliases: ['historia'], areas: ['hist'] },
+      { nombre: 'Educación física', aliases: ['educacion fisica'], areas: ['efis'] }
+    ]
+  }
+];
+
 Object.assign(P, {
   render() {
     const nav = el('p-nav');
@@ -353,17 +398,198 @@ Object.assign(P, {
     const fr = new Map(); S.asignaciones.filter(a => a.franja).forEach(a => { if (!fr.has(a.franja)) fr.set(a.franja, []); fr.get(a.franja).push(a); });
     const multi = S.asignaciones.filter(a => !a.franja && this.cursosDe(a).length > 1);
     return `<section class="panel"><p class="note">${ico('info')}Una <strong>franja</strong> agrupa asignaciones que ocurren a la misma hora para un grupo de cursos (electivos de 3° y 4° medio, Artes/Música, Religión/Taller). En el horario es un solo bloque que ocupa a todos sus docentes y cursos.</p>
-      <div class="row-actions"><button class="btn btn--sm" onclick="P.editarAsignacion('', {asignatura:'ele', cursos:['3MA','3MB','3MC','4MA','4MB','4MC'], franja:'Electivo 1', horas:6})">${ico('plus')}Agregar electivo</button>
+      <div class="row-actions"><button class="btn btn--sm btn--primary" onclick="P.abrirElectivos2027()">${ico('layout-grid')}Reorganizar Electivos 2027 (7 + 7 + 7)</button>
+      <button class="btn btn--sm" onclick="P.editarAsignacion('', {asignatura:'ele', cursos:['3MA','3MB','3MC','4MA','4MB','4MC'], franja:'Electivo 1', horas:6})">${ico('plus')}Agregar electivo</button>
       <button class="btn btn--sm" onclick="P.reagruparElectivos()">${ico('shuffle')}Repartir electivos automáticamente</button></div></section>
       ${fr.size ? [...fr.entries()].sort((a, b) => a[0].localeCompare(b[0], 'es', { numeric: true })).map(([nombre, xs]) => {
         const docs = xs.map(a => a.docente).filter(Boolean); const rep = docs.filter((d, i) => docs.indexOf(d) !== i);
         const hs = [...new Set(xs.map(a => num(a.horas)))];
-        return `<section class="panel"><div class="panel__head"><h2>${ico('layers')}${esc(nombre)}</h2><div class="chips">${chip(this.resumirCursos([...new Set(xs.flatMap(a => this.cursosDe(a)))]), 'ink')}${chip(hs.join(' / ') + ' h c/u', hs.length > 1 && !xs.some(a => a.horasFranja) ? 'proto' : 'neutral')}${chip((this.unidad('F:' + nombre)?.horas ?? 0) + ' h en el horario', 'plan')}${rep.length ? chip('Docente repetido: ' + [...new Set(rep)].map(d => Q.codDoc(d)).join(', '), 'proto') : ''}<button class="btn btn--sm btn--ghost" onclick="P.renombrarFranja(${jsq(nombre)})">${ico('pencil')}Renombrar</button></div></div>
+        return `<section class="panel"><div class="panel__head"><h2>${ico('layers')}${esc(nombre)}</h2><div class="chips">${chip(`${xs.length} ${xs.length === 1 ? 'opción' : 'opciones'}`, 'neutral')}${chip(this.resumirCursos([...new Set(xs.flatMap(a => this.cursosDe(a)))]), 'ink')}${chip(hs.join(' / ') + ' h c/u', hs.length > 1 && !xs.some(a => a.horasFranja) ? 'proto' : 'neutral')}${chip((this.unidad('F:' + nombre)?.horas ?? 0) + ' h en el horario', 'plan')}${rep.length ? chip('Docente repetido: ' + [...new Set(rep)].map(d => Q.codDoc(d)).join(', '), 'proto') : ''}<button class="btn btn--sm btn--ghost" onclick="P.renombrarFranja(${jsq(nombre)})">${ico('pencil')}Renombrar</button></div></div>
           <div class="table-wrap"><table class="table table--dense"><thead><tr><th>Electivo / asignatura</th><th>Docente</th><th class="t-num">Horas</th><th>Sala</th><th>Cursos</th><th>Mover a</th><th></th></tr></thead><tbody>${xs.map(a => `<tr><td>${esc(a.nombre || Q.asig(a.asignatura)?.nombre)}</td><td>${esc(Q.nombreDoc(a.docente))}</td><td class="t-num num">${fmtN(a.horas)}</td><td class="small">${esc(Q.espacio(a.espacio)?.nombre || '')}</td><td class="small">${esc(this.resumirCursos(this.cursosDe(a)))}</td>
             <td><select class="input input--sm" onchange="P.moverAFranja('${esc(a.id)}', this.value)">${options([['', '—'], ...[...fr.keys()].filter(k => k !== nombre).map(k => [k, k]), ['__nueva', 'Nueva franja…'], ['__sin', 'Sin franja']], '')}</select></td>
             <td><button class="icon-btn icon-btn--sm" aria-label="Editar" onclick="P.editarAsignacion('${esc(a.id)}')">${ico('pencil')}</button></td></tr>`).join('')}</tbody></table></div></section>`;
       }).join('') : `<section class="panel">${empty('layers', 'No hay franjas todavía. Al importar la DOTACIÓN, los electivos se reparten en franjas automáticamente.')}</section>`}
       ${multi.length ? `<section class="panel"><h2>Asignaciones de varios cursos sin franja</h2><ul class="pl-lista">${multi.map(a => `<li><button class="link-btn" onclick="P.editarAsignacion('${esc(a.id)}')">${esc(this.textoAsignacion(a))}</button></li>`).join('')}</ul></section>` : ''}`;
+  },
+  _areaDeElectivo(a) {
+    const txt = norm(a.nombre || '');
+    const dep = norm(Q.docente(a.docente)?.depto || '');
+    const detectar = s => {
+      if (!s) return '';
+      if (/\be\.?\s*fis|\befis\b|educacion\s+fisica|ed\.?\s*fis|ejercicio|deporte|corporal|danza/.test(s)) return 'efis';
+      if (/\bfisica\b|\(fis\)|\bfis\b/.test(s)) return 'fis';
+      if (/biol|cienc|cnat|salud|quim/.test(s)) return 'biol';
+      if (/mat|calcul|probab|estadist|limit/.test(s)) return 'mat';
+      if (/leng|lit|lectura|comunic|\blee\b/.test(s)) return 'leng';
+      if (/hist|geog|econom|ciud|socied/.test(s)) return 'hist';
+      if (/fil|estet/.test(s)) return 'fil';
+      if (/e\.?\s*tec|\betec\b|tecnol|inform|comput|diseno|arquit/.test(s)) return 'tec';
+      if (/a\.?\s*vis|\bavis\b|\baav\b|artes|visual|multimed|audiov|teatro/.test(s)) return 'art';
+      if (/mus|interpret|composic/.test(s)) return 'mus';
+      return '';
+    };
+    return detectar(txt) || detectar(dep);
+  },
+  _puntajeElectivo(slot, franja, a) {
+    const txt = norm(a.nombre || '');
+    const nomSlot = norm(slot.nombre);
+    const esEfis = /\be\.?\s*fis|\befis\b|educacion\s+fisica|ed\.?\s*fis|ejercicio/.test(txt);
+    let sc = 0;
+    if (txt && txt === nomSlot) sc = 120;
+    else if (txt && txt.includes(nomSlot) && !(nomSlot === 'fisica' && esEfis)) sc = 105;
+    else if (txt && (slot.aliases || []).some(al => {
+      if (al === 'fisica' && esEfis) return false;
+      return al.length <= 3 ? new RegExp(`\\b${al}\\b`).test(txt) : txt.includes(al);
+    })) sc = 95;
+    else {
+      const ar = this._areaDeElectivo(a);
+      const idx = (slot.areas || []).indexOf(ar);
+      if (idx === 0) sc = 60;
+      else if (idx > 0) sc = Math.max(30, 52 - idx * 8);
+    }
+    if (sc > 0 && norm(a.franja) === norm(franja)) sc += 6;
+    return sc;
+  },
+  _prellenarElectivos2027(pool, bloques) {
+    const slots = [];
+    bloques.forEach((b, bi) => b.opciones.forEach((op, oi) => slots.push({ bi, oi, franja: b.franja, horas: b.horas, ...op, match: null })));
+    const usadosPool = new Set();
+    const docsPorFranja = new Map(bloques.map(b => [b.franja, new Set()]));
+    const elegirMejor = (minScore) => {
+      while (true) {
+        // Calcular candidatos válidos por cada slot libre; priorizar mayor puntaje y menor cantidad de opciones
+        let best = null;
+        slots.forEach(sl => {
+          if (sl.match) return;
+          const cands = [];
+          pool.forEach((a, pi) => {
+            if (usadosPool.has(pi)) return;
+            if (a.docente && docsPorFranja.get(sl.franja)?.has(String(a.docente))) return;
+            const sc = this._puntajeElectivo(sl, sl.franja, a);
+            if (sc >= minScore) cands.push({ pi, a, sc });
+          });
+          if (!cands.length) return;
+          cands.sort((x, y) => y.sc - x.sc);
+          const top = cands[0];
+          const clave = { sl, ...top, scarcity: cands.length };
+          if (!best || clave.sc > best.sc || (clave.sc === best.sc && clave.scarcity < best.scarcity)) best = clave;
+        });
+        if (!best) break;
+        best.sl.match = best.a;
+        usadosPool.add(best.pi);
+        if (best.a.docente) docsPorFranja.get(best.sl.franja)?.add(String(best.a.docente));
+      }
+    };
+    elegirMejor(90); // 1° coincidencias por nombre/alias exacto
+    elegirMejor(55); // 2° coincidencias por área principal
+    elegirMejor(25); // 3° coincidencias por área secundaria
+    const sobrantes = pool.filter((_, i) => !usadosPool.has(i));
+    return { slots, sobrantes };
+  },
+  _validarModalElectivos() {
+    const inc4 = !!el('el27-inc4')?.checked;
+    const sec4 = el('el27-sec-3');
+    if (sec4) sec4.hidden = !inc4;
+    const sels = [...document.querySelectorAll('.el27-doc')];
+    const porFranja = new Map();
+    sels.forEach(s => {
+      const bi = +s.dataset.bi;
+      if (bi === 3 && !inc4) return;
+      if (!porFranja.has(bi)) porFranja.set(bi, []);
+      porFranja.get(bi).push(s);
+    });
+    let hayRep = false;
+    porFranja.forEach((lista, bi) => {
+      const conteo = new Map();
+      let conDoc = 0;
+      lista.forEach(s => { if (s.value) { conDoc++; conteo.set(s.value, (conteo.get(s.value) || 0) + 1); } });
+      const reps = [];
+      lista.forEach(s => {
+        const rep = s.value && (conteo.get(s.value) || 0) > 1;
+        s.closest('tr')?.classList.toggle('is-warn-row', !!rep);
+        if (rep && !reps.includes(s.value)) reps.push(s.value);
+      });
+      if (reps.length) hayRep = true;
+      const badge = el(`el27-st-${bi}`);
+      if (badge) {
+        badge.innerHTML = reps.length
+          ? chip(`Docente repetido: ${reps.map(d => Q.nombreCorto(Q.docente(d) || { nombre: d })).join(', ')}`, 'proto')
+          : chip(`${conDoc}/${lista.length} con docente`, conDoc === lista.length ? 'conv' : 'neutral');
+      }
+    });
+    return !hayRep;
+  },
+  abrirElectivos2027() {
+    const pool2 = S.asignaciones.filter(a => /^electivo\s*4\b/i.test(a.franja || '') || (a.asignatura === 'ele' && num(a.horas) > 0 && num(a.horas) <= 3));
+    const pool2Set = new Set(pool2);
+    const pool6 = S.asignaciones.filter(a => !pool2Set.has(a) && (a.asignatura === 'ele' || (/^electivo\s*[123]\b/i.test(a.franja || '') && num(a.horas) >= 4)));
+    const bloques6 = ELECTIVOS_2027_OFERTA.filter(b => !b.opcional);
+    const bloque4 = ELECTIVOS_2027_OFERTA.find(b => b.opcional);
+    const m6 = this._prellenarElectivos2027(pool6, bloques6);
+    const m4 = this._prellenarElectivos2027(pool2, bloque4 ? [bloque4] : []);
+    const allSlots = [...m6.slots, ...m4.slots.map(x => ({ ...x, bi: 3 }))];
+    const docsOrd = [...Q.docentes()].sort((a, b) => Q.apellidoDoc(a).localeCompare(Q.apellidoDoc(b), 'es') || Q.nombreCorto(a).localeCompare(Q.nombreCorto(b), 'es'));
+    const optsDoc = sel => `<option value="">— Sin docente —</option>${docsOrd.map(d => `<option value="${esc(d.id)}" ${same(d.id, sel) ? 'selected' : ''}>${esc(Q.nombreCorto(d))}${d.depto ? ` · ${esc(d.depto)}` : ''}${d.vacante ? ' (vacante)' : ''}</option>`).join('')}`;
+    const renderBloque = (b, bi) => {
+      const xs = allSlots.filter(s => s.bi === bi);
+      return `<div id="el27-sec-${bi}" ${b.opcional && !pool2.length ? 'hidden' : ''} style="margin-bottom:0.8rem">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;margin:0.35rem 0">
+          <strong>${esc(b.franja)} · ${xs.length} opciones · ${b.horas} h c/u</strong>
+          <span id="el27-st-${bi}"></span>
+        </div>
+        <div class="table-wrap"><table class="table table--dense pl-dense"><thead><tr><th style="width:2rem">#</th><th>Electivo (Afiche 2027)</th><th>Docente</th></tr></thead><tbody>
+          ${xs.map((sl, i) => `<tr><td class="num muted">${i + 1}</td><td><strong>${esc(sl.nombre)}</strong>${sl.match?.nombre && norm(sl.match.nombre) !== norm(sl.nombre) ? `<div class="small muted">Antes: ${esc(sl.match.nombre)}</div>` : ''}</td>
+            <td><select class="input input--sm el27-doc" data-bi="${bi}" data-oi="${sl.oi}" data-esp="${esc(sl.match?.espacio || '')}" onchange="P._validarModalElectivos()">${optsDoc(sl.match?.docente || '')}</select></td></tr>`).join('')}
+        </tbody></table></div></div>`;
+    };
+    const sobTxt = m6.sobrantes.length ? `<p class="note">${ico('alert-triangle')}<strong>${m6.sobrantes.length} electivo(s) actual(es) no coincidieron automáticamente:</strong> ${m6.sobrantes.map(a => `${esc(a.nombre || 'Electivo')} (${esc(Q.nombreCorto(Q.docente(a.docente) || { nombre: 'Sin docente' }))})`).join(' · ')}. Puede asignarlos manualmente arriba antes de aplicar.</p>` : '';
+    const mediaCursos = Q.cursos().filter(c => /^[34]M/i.test(c.id)).map(c => c.id);
+    const cursos34 = mediaCursos.length ? mediaCursos : ['3MA', '3MB', '3MC', '4MA', '4MB', '4MC'];
+    ui.modal({
+      title: 'Reorganizar Electivos 2027 (7 + 7 + 7)',
+      size: 'lg',
+      okText: 'Aplicar Electivos 2027',
+      body: `<p class="note">${ico('info')}Restaura los 21 electivos de 6 h según el afiche oficial (3 franjas de 7 opciones para 3° y 4° medio), prellenando docentes desde los ${pool6.length} electivos actuales. Reemplace o ajuste cualquier docente antes de aplicar.</p>
+        ${sobTxt}
+        ${bloques6.map((b, bi) => renderBloque(b, bi)).join('')}
+        <label class="check" style="margin:0.5rem 0"><input type="checkbox" id="el27-inc4" ${pool2.length ? 'checked' : ''} onchange="P._validarModalElectivos()"><span>Incluir también <strong>Electivo 4</strong> (4 opciones · 2 h: Artes visuales, Música, Historia, Educación física)</span></label>
+        ${bloque4 ? renderBloque(bloque4, 3) : ''}`,
+      onOk: () => {
+        if (!this._validarModalElectivos()) throw new Error('Hay un docente repetido dentro de una misma franja. Corríjalo antes de guardar.');
+        const inc4 = !!el('el27-inc4')?.checked;
+        const quitarIds = new Set(pool6.map(a => String(a.id)));
+        const quitarFranjas = new Set(['Electivo 1', 'Electivo 2', 'Electivo 3', ...pool6.map(a => a.franja).filter(Boolean)]);
+        if (inc4) {
+          pool2.forEach(a => quitarIds.add(String(a.id)));
+          quitarFranjas.add('Electivo 4');
+        }
+        quitarIds.forEach(id => DB.remove('asignaciones', id));
+        const franjasRestantes = new Set(S.asignaciones.map(a => a.franja).filter(Boolean));
+        DB.removeWhere('sesiones', s => (s.u?.startsWith('A:') && quitarIds.has(s.u.slice(2))) || (s.u?.startsWith('F:') && quitarFranjas.has(s.u.slice(2)) && !franjasRestantes.has(s.u.slice(2))));
+        const nuevas = [];
+        const bloquesAplicar = inc4 ? ELECTIVOS_2027_OFERTA : bloques6;
+        bloquesAplicar.forEach((b, bi) => {
+          b.opciones.forEach((op, oi) => {
+            const sel = document.querySelector(`.el27-doc[data-bi="${bi}"][data-oi="${oi}"]`);
+            nuevas.push({
+              id: newId('A'),
+              cursos: [...cursos34],
+              asignatura: 'ele',
+              franja: b.franja,
+              nombre: op.nombre,
+              docente: sel?.value || '',
+              horas: b.horas,
+              tipo: 'SR',
+              espacio: sel?.dataset?.esp || ''
+            });
+          });
+        });
+        DB.putMany('asignaciones', nuevas);
+        toast(inc4 ? 'Electivos 2027 restaurados (7 + 7 + 7 + 4).' : 'Electivos 2027 restaurados (7 + 7 + 7).');
+        this.render();
+      }
+    });
+    this._validarModalElectivos();
   },
   reagruparElectivos() {
     const els = S.asignaciones.filter(a => a.asignatura === 'ele');
