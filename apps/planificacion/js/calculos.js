@@ -173,9 +173,19 @@ Object.assign(P, {
     const porTipo = { SR: 0, SEP: 0, PIE: 0 };
     lista.forEach(a => { porTipo[TIPOS_HORA.includes(a.tipo) ? a.tipo : 'SR'] += num(a.horas); });
     const aula = porTipo.SR + porTipo.SEP + porTipo.PIE;
-    const d = Q.docente(docId); const contrato = Q.contrato(d);
+    const d = Q.docente(docId);
+    const contrato = Q.contrato(d);
+    const sr = Q.contratoTipo(d, 'SR');
+    const sep = Q.contratoTipo(d, 'SEP');
+    const pie = Q.contratoTipo(d, 'PIE');
     const max = maxAula(contrato);
-    return { lista, porTipo, aula, crono: cronoDeAula(aula), contrato, max, dif: max - aula };
+    const maxSr = maxAula(sr);
+    const difSr = maxSr - porTipo.SR;
+    // Para SEP siempre son todas disponibles (sin pasar por la tabla 65/35)
+    const dispSep = sep;
+    const maxPie = maxAula(pie);
+    const difPie = maxPie - porTipo.PIE;
+    return { lista, porTipo, aula, crono: cronoDeAula(aula), contrato, sr, sep, pie, max, dif: max - aula, maxSr, difSr, dispSep, maxPie, difPie };
   },
   /** Texto "Básica 7°A – Matemática (7 h)" como la hoja "Docentes" original, pero con el nombre del curso de la plataforma. */
   textoAsignacion(a) {

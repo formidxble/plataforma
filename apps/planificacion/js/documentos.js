@@ -124,11 +124,13 @@ Object.assign(P, {
     const fecha = fmtFecha(hoy());
     const { lista, f } = this.docentesFiltradosYOrdenados();
     const filtrosTxt = [];
-    const estNom = { sobre: 'Sobre el máximo', bajo: 'Con horas disponibles', sin: 'Sin horas de aula', vacante: 'Vacantes' }[f.est];
+    const estNom = { sobre: 'Sobre máx. SR', dispSr: 'Con disp. SR', bajo: 'Con disp. SR', dispSep: 'Con disp. SEP', sin: 'Sin horas de aula', vacante: 'Vacantes' }[f.est];
     if (estNom) filtrosTxt.push(estNom);
     if (f.q) filtrosTxt.push(`"${f.q}"`);
-    const estTxt = x => x.d.vacante ? 'Vacante' : !x.c.contrato ? 'Sin contrato' : x.c.aula > x.c.max ? `+${fmtN(-x.c.dif)} sobre` : x.c.dif > 0 ? `${fmtN(x.c.dif)} disp.` : 'OK';
     const sum = fn => lista.reduce((t, x) => t + num(fn(x)), 0);
+    const totDispSr = sum(x => !x.d.vacante ? x.dispSr : 0);
+    const totDispSep = sum(x => !x.d.vacante ? x.dispSep : 0);
+    const totEst = [totDispSr ? `${fmtN(totDispSr)} SR disp.` : '', totDispSep ? `${fmtN(totDispSep)} SEP disp.` : ''].filter(Boolean).join(' · ');
     return `<article class="doc pl-doc pl-doc--oficio">
       <header class="pl-oficio-head">
         <div><strong>${esc(cfg.colegio || 'Colegio Marina de Chile')}</strong> · UTP</div>
@@ -148,27 +150,28 @@ Object.assign(P, {
             <td><strong>${esc(Q.nombreCorto(x.d))}</strong></td>
             <td class="num"><strong>${fmtN(x.c.aula)}</strong></td>
             <td class="num ${x.excede ? 'is-sin' : ''}">${x.req ? (x.excede ? `>${fmtN(x.req)}` : fmtN(x.req)) : ''}</td>
-            <td class="num">${fmtN(Q.contratoTipo(x.d, 'SR')) || ''}</td>
-            <td class="num">${fmtN(Q.contratoTipo(x.d, 'SEP')) || ''}</td>
-            <td class="num">${fmtN(Q.contratoTipo(x.d, 'PIE')) || ''}</td>
+            <td class="num">${fmtN(x.sr) || ''}</td>
+            <td class="num">${fmtN(x.sep) || ''}</td>
+            <td class="num">${fmtN(x.pie) || ''}</td>
             <td class="num"><strong>${fmtN(x.c.contrato)}</strong></td>
-            <td>${esc([x.d.depto, x.d.ciclo].filter(Boolean).join(' · '))}</td>
-            <td>${esc(Q.jefatura(x.d.id))}</td>
-            <td class="${x.c.contrato && x.c.aula > x.c.max ? 'is-sin' : ''}">${esc(estTxt(x))}</td>
+            <td>${esc(x.depto)}</td>
+            <td>${esc(x.jef)}</td>
+            <td class="${!x.d.vacante && x.c.contrato && (x.sobreSr || x.sobrePie) ? 'is-sin' : ''}">${esc(this.estadoDocenteTexto(x))}</td>
           </tr>`).join('')}
           <tr class="pl-oficio-tot">
             <th colspan="2" style="text-align:right">Total (${lista.length} docentes)</th>
             <th class="num">${fmtN(sum(x => x.c.aula))}</th>
             <th class="num">${fmtN(sum(x => x.req))}</th>
-            <th class="num">${fmtN(sum(x => Q.contratoTipo(x.d, 'SR')))}</th>
-            <th class="num">${fmtN(sum(x => Q.contratoTipo(x.d, 'SEP')))}</th>
-            <th class="num">${fmtN(sum(x => Q.contratoTipo(x.d, 'PIE')))}</th>
+            <th class="num">${fmtN(sum(x => x.sr))}</th>
+            <th class="num">${fmtN(sum(x => x.sep))}</th>
+            <th class="num">${fmtN(sum(x => x.pie))}</th>
             <th class="num">${fmtN(sum(x => x.c.contrato))}</th>
-            <th colspan="3"></th>
+            <th colspan="2"></th>
+            <th>${esc(totEst)}</th>
           </tr>
         </tbody>
       </table>
-      <footer class="pl-prop-foot">Fecha: ${esc(fecha)} · Información propuesta sujeta a modificaciones.</footer>
+      <footer class="pl-prop-foot">Fecha: ${esc(fecha)} · Estado: SR según tabla 65/35, SEP siempre disponibles. Información propuesta sujeta a modificaciones.</footer>
     </article>`;
   },
   imprimirDocentesCarga() {

@@ -171,26 +171,33 @@ Object.assign(P, {
       const c = this.cargaDocente(d.id);
       const req = c.aula ? contratoDeAula(c.aula) : 0;
       const excede = c.aula > 0 && req === null;
+      const sobreSr = (c.sr > 0 || c.porTipo.SR > 0) && c.difSr < 0;
+      const sobrePie = c.pie > 0 && c.difPie < 0;
       return {
         d, c,
         req: excede ? Math.ceil(c.crono) : (req || 0),
         excede,
-        sr: Q.contratoTipo(d, 'SR'),
-        sep: Q.contratoTipo(d, 'SEP'),
-        pie: Q.contratoTipo(d, 'PIE'),
+        sr: c.sr,
+        sep: c.sep,
+        pie: c.pie,
+        sobreSr,
+        sobrePie,
+        dispSr: c.sr > 0 && c.difSr > 0 ? c.difSr : 0,
+        dispSep: c.dispSep,
         jef: Q.jefatura(d.id),
         depto: [d.depto, d.ciclo].filter(Boolean).join(' · ')
       };
     });
     if (q) lista = lista.filter(x => norm(`${x.d.nombre} ${x.d.codigo} ${x.d.depto} ${x.d.ciclo}`).includes(q));
-    if (f.est === 'sobre') lista = lista.filter(x => x.c.contrato && x.c.aula > x.c.max);
-    if (f.est === 'bajo') lista = lista.filter(x => x.c.aula < x.c.max);
+    if (f.est === 'sobre') lista = lista.filter(x => !x.d.vacante && x.c.contrato && (x.sobreSr || x.sobrePie));
+    if (f.est === 'dispSr' || f.est === 'bajo') lista = lista.filter(x => !x.d.vacante && x.dispSr > 0);
+    if (f.est === 'dispSep') lista = lista.filter(x => !x.d.vacante && x.dispSep > 0);
     if (f.est === 'vacante') lista = lista.filter(x => x.d.vacante);
     if (f.est === 'sin') lista = lista.filter(x => !x.c.aula);
     const dir = f.dir, ord = f.ord;
     const cmpTxt = (a, b) => String(a || '').localeCompare(String(b || ''), 'es');
     const tie = (a, b) => cmpTxt(Q.apellidoDoc(a.d), Q.apellidoDoc(b.d)) || cmpTxt(Q.nombreCorto(a.d), Q.nombreCorto(b.d));
-    const estPeso = x => x.d.vacante ? 4 : !x.c.contrato ? 3 : x.c.aula > x.c.max ? 0 : x.c.dif > 0 ? 2 : 1;
+    const estPeso = x => x.d.vacante ? 6 : !x.c.contrato ? 5 : (x.sobreSr || x.sobrePie) ? 0 : x.dispSr > 0 ? 1 : x.dispSep > 0 ? 2 : 3;
     lista.sort((a, b) => {
       let r = 0;
       if (ord === 'apellido') r = cmpTxt(Q.apellidoDoc(a.d), Q.apellidoDoc(b.d));
@@ -203,21 +210,60 @@ Object.assign(P, {
       else if (ord === 'total') r = a.c.contrato - b.c.contrato;
       else if (ord === 'depto') r = cmpTxt(a.depto, b.depto);
       else if (ord === 'jef') r = cmpTxt(a.jef || 'zzz', b.jef || 'zzz');
-      else if (ord === 'estado') r = estPeso(a) - estPeso(b) || (a.c.dif - b.c.dif);
+      else if (ord === 'estado') r = estPeso(a) - estPeso(b) || (a.c.difSr - b.c.difSr) || (b.dispSep - a.dispSep);
       return (r * dir) || tie(a, b);
     });
     return { lista, f };
   },
+  estadoDocenteHtml(x) {
+    if (x.d.vacante) return chip('Vacante', 'warn');
+    if (!x.c.contrato) return chip('Sin contrato', 'warn');
+    const partes = [];
+    const tieneSr = x.sr > 0 || x.c.porTipo.SR > 0;
+    if (tieneSr) {
+      if (x.c.difSr < 0) partes.push(`<span class="chip" data-tone="proto" title="SR: ${fmtN(x.c.porTipo.SR)} asignadas vs máx. ${x.c.maxSr} según tabla 65/35 (${fmtN(x.sr)} h SR)"><span class="pl-dot pl-dot--sr"></span>+${fmtN(-x.c.difSr)} SR sobre</span>`);
+      else if (x.c.difSr > 0) partes.push(`<span class="chip pl-est-sr" title="SR disponibles según tabla 65/35: ${fmtN(x.c.difSr)} h (${fmtN(x.c.porTipo.SR)}/${x.c.maxSr} para ${fmtN(x.sr)} h SR)"><span class="pl-dot pl-dot--sr"></span>${fmtN(x.c.difSr)} SR disp.</span>`);
+      else partes.push(`<span class="chip" data-tone="conv" title="SR completo según tabla 65/35 (${fmtN(x.c.porTipo.SR)}/${x.c.maxSr})"><span class="pl-dot pl-dot--sr"></span>SR OK</span>`);
+    }
+    if (x.dispSep > 0) {
+      partes.push(`<span class="chip pl-est-sep" title="SEP disponibles: todas las ${fmtN(x.dispSep)} h SEP están disponibles"><span class="pl-dot pl-dot--sep"></span>${fmtN(x.dispSep)} SEP disp.</span>`);
+    }
+    if (x.pie > 0 && (!tieneSr && !x.dispSep || x.sobrePie)) {
+      if (x.c.difPie < 0) partes.push(`<span class="chip" data-tone="proto" title="PIE: ${fmtN(x.c.porTipo.PIE)} asignadas vs máx. ${x.c.maxPie}"><span class="pl-dot pl-dot--pie"></span>+${fmtN(-x.c.difPie)} PIE sobre</span>`);
+      else if (x.c.difPie > 0) partes.push(`<span class="chip pl-est-pie" title="PIE disponibles según tabla 65/35: ${fmtN(x.c.difPie)} h"><span class="pl-dot pl-dot--pie"></span>${fmtN(x.c.difPie)} PIE disp.</span>`);
+      else partes.push(`<span class="chip" data-tone="conv" title="PIE completo (${fmtN(x.c.porTipo.PIE)}/${x.c.maxPie})"><span class="pl-dot pl-dot--pie"></span>PIE OK</span>`);
+    }
+    return partes.length ? `<span class="pl-est-wrap">${partes.join('')}</span>` : chip('OK', 'conv');
+  },
+  estadoDocenteTexto(x) {
+    if (x.d.vacante) return 'Vacante';
+    if (!x.c.contrato) return 'Sin contrato';
+    const partes = [];
+    const tieneSr = x.sr > 0 || x.c.porTipo.SR > 0;
+    if (tieneSr) {
+      if (x.c.difSr < 0) partes.push(`+${fmtN(-x.c.difSr)} SR sobre`);
+      else if (x.c.difSr > 0) partes.push(`${fmtN(x.c.difSr)} SR disp.`);
+      else partes.push('SR OK');
+    }
+    if (x.dispSep > 0) partes.push(`${fmtN(x.dispSep)} SEP disp.`);
+    if (x.pie > 0 && (!tieneSr && !x.dispSep || x.sobrePie)) {
+      if (x.c.difPie < 0) partes.push(`+${fmtN(-x.c.difPie)} PIE sobre`);
+      else if (x.c.difPie > 0) partes.push(`${fmtN(x.c.difPie)} PIE disp.`);
+      else partes.push('PIE OK');
+    }
+    return partes.length ? partes.join(' · ') : 'OK';
+  },
   vista_docentes() {
     const { lista, f } = this.docentesFiltradosYOrdenados();
-    const estado = x => x.d.vacante ? chip('Vacante', 'warn') : !x.c.contrato ? chip('Sin contrato', 'warn') : x.c.aula > x.c.max ? chip(`+${fmtN(-x.c.dif)} sobre`, 'proto') : x.c.dif > 0 ? chip(`${fmtN(x.c.dif)} disp.`, 'neutral') : chip('OK', 'conv');
     const sum = fn => lista.reduce((t, x) => t + num(fn(x)), 0);
+    const totDispSr = sum(x => !x.d.vacante ? x.dispSr : 0);
+    const totDispSep = sum(x => !x.d.vacante ? x.dispSep : 0);
     const flecha = col => f.ord === col ? (f.dir > 0 ? ' ▲' : ' ▼') : '';
     const thOrd = (col, label, cls = '', tit = '') => `<th class="${cls} pl-cell-click" onclick="P.ordenarDocentesPor('${col}')" title="${esc(tit || 'Clic para ordenar')}">${label}${flecha(col)}</th>`;
-    return `<header class="page__head"><div><h1>Docentes y carga</h1><p class="lede">Haga clic en cualquier encabezado para ordenar, o en <strong>Hrs. Ped.</strong> / <strong>Req. SR</strong> para ver las asignaturas.</p></div>
+    return `<header class="page__head"><div><h1>Docentes y carga</h1><p class="lede">Haga clic en cualquier encabezado para ordenar, o en <strong>Hrs. Ped.</strong> / <strong>Req. SR</strong> para ver las asignaturas. En <strong>Estado</strong>, SR usa la tabla 65/35 y las horas SEP son siempre disponibles.</p></div>
       <div class="row-actions"><button class="btn" onclick="P.imprimirDocentesCarga()">${ico('printer')}Imprimir</button><button class="btn btn--primary" onclick="P.editarDocente('')">${ico('user-plus')}Nuevo docente</button></div></header>
       <section class="panel"><div class="filters pl-filtros">${field('Buscar', `<input type="search" class="input input--sm" value="${esc(f.q)}" placeholder="Nombre, departamento, ciclo" oninput="S.filtro.doc.q=this.value; clearTimeout(P._qt); P._qt=setTimeout(()=>{P.render(); const i=document.querySelector('.pl-filtros input'); i.focus(); i.setSelectionRange(i.value.length,i.value.length)},300)">`)}
-        <div class="segs" role="group" aria-label="Filtro">${[['', 'Todos'], ['sobre', 'Sobre el máximo'], ['bajo', 'Con horas disponibles'], ['sin', 'Sin horas de aula'], ['vacante', 'Vacantes']].map(([v, t]) => `<button class="seg" aria-pressed="${f.est === v}" onclick="S.filtro.doc.est='${v}'; P.render()">${t}</button>`).join('')}</div>
+        <div class="segs" role="group" aria-label="Filtro">${[['', 'Todos'], ['sobre', 'Sobre máx. SR'], ['dispSr', 'Con disp. SR'], ['dispSep', 'Con disp. SEP'], ['sin', 'Sin horas de aula'], ['vacante', 'Vacantes']].map(([v, t]) => `<button class="seg" aria-pressed="${f.est === v || (v === 'dispSr' && f.est === 'bajo')}" onclick="S.filtro.doc.est='${v}'; P.render()">${t}</button>`).join('')}</div>
         <div class="segs" role="group" aria-label="Orden nombre/apellido">${[['apellido', 'Por apellido'], ['nombre', 'Por nombre']].map(([v, t]) => `<button class="seg" aria-pressed="${f.ord === v}" onclick="P.ordenarDocentesPor('${v}')">${t}${f.ord === v ? (f.dir > 0 ? ' ▲' : ' ▼') : ''}</button>`).join('')}</div></div>
       ${lista.length ? `<div class="table-wrap pl-sticky-wrap"><table class="table table--dense pl-dense pl-sheet pl-tabla-doc"><thead><tr>
         ${thOrd(f.ord === 'nombre' ? 'nombre' : 'apellido', 'Docente', '', 'Clic para ordenar por apellido o nombre')}
@@ -229,7 +275,7 @@ Object.assign(P, {
         ${thOrd('total', 'Total', 't-num', 'Ordenar por contrato total')}
         ${thOrd('depto', 'Depto. · ciclo', '', 'Ordenar por departamento y ciclo')}
         ${thOrd('jef', `Jef. ${esc(String(DB.cfg().anio).slice(2))}`, '', 'Ordenar por jefatura')}
-        ${thOrd('estado', 'Estado', '', 'Ordenar por estado de carga')}
+        ${thOrd('estado', 'Estado', '', 'Ordenar por estado SR / SEP')}
       </tr></thead><tbody>
         ${lista.map(x => `<tr class="${x.d.vacante ? 'is-muted' : ''}">
             <td class="pl-sheet-nom"><button class="link-btn pl-doc-nom" title="${esc(x.d.nombre || x.d.codigo)}" onclick="P.editarDocente('${esc(x.d.id)}')">${esc(Q.nombreCorto(x.d))}</button></td>
@@ -241,7 +287,7 @@ Object.assign(P, {
             <td class="t-num num"><strong>${x.c.contrato ? fmtN(x.c.contrato) : ''}</strong></td>
             <td class="small">${esc(x.depto)}</td>
             <td class="small">${esc(x.jef)}</td>
-            <td>${estado(x)}</td>
+            <td>${this.estadoDocenteHtml(x)}</td>
           </tr>`).join('')}
         </tbody><tfoot><tr class="pl-sheet-tot">
           <th>Total (${lista.length})</th>
@@ -251,7 +297,8 @@ Object.assign(P, {
           <th class="t-num num pl-col-sep">${fmtN(sum(x => x.sep))}</th>
           <th class="t-num num pl-col-pie">${fmtN(sum(x => x.pie))}</th>
           <th class="t-num num">${fmtN(sum(x => x.c.contrato))}</th>
-          <th colspan="3"></th>
+          <th colspan="2"></th>
+          <th class="small"><span class="pl-est-wrap">${totDispSr ? `<span class="chip pl-est-sr"><span class="pl-dot pl-dot--sr"></span>${fmtN(totDispSr)} SR</span>` : ''}${totDispSep ? `<span class="chip pl-est-sep"><span class="pl-dot pl-dot--sep"></span>${fmtN(totDispSep)} SEP</span>` : ''}</span></th>
         </tr></tfoot></table></div>` : empty('users-round', S.docentes.length ? 'Ningún docente coincide con el filtro.' : 'Importe la DOTACIÓN o agregue docentes.')}
       </section>`;
   },
