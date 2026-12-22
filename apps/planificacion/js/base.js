@@ -328,14 +328,13 @@ const Q = P.Q = {
   asignaturas: () => [...S.asignaturas].sort(byOrden),
   espacios: () => [...S.espacios].sort(byOrden),
   nombreDoc: id => { const d = Q.docente(id); return d ? (d.nombre || d.codigo) : (id ? '¿' + id + '?' : 'Sin docente'); },
-  /** Solo primer nombre y primer apellido (ej.: "ALVARADO PINTO ANA LUISA" → "Ana Alvarado", "Flor Alejandra Romero Rifo" → "Flor Romero"). */
-  nombreCorto: docOrId => {
+  /** Descompone el nombre en { nombre, apellido, corto } (primer nombre y primer apellido). */
+  partesNombre: docOrId => {
     const d = typeof docOrId === 'object' ? docOrId : Q.docente(docOrId);
-    if (!d) return '';
+    if (!d) return { nombre: '', apellido: '', corto: '' };
     const raw = String(d.nombre || d.codigo || '').trim().replace(/\s+/g, ' ');
-    if (!raw) return '';
-    if (d.vacante || /^(profe|educad|docente|vacante)\b/i.test(raw)) return raw;
-    // Agrupar partículas compuestas (de, del, de la, san) con la palabra siguiente
+    if (!raw) return { nombre: '', apellido: '', corto: '' };
+    if (d.vacante || /^(profe|educad|docente|vacante)\b/i.test(raw)) return { nombre: raw, apellido: raw, corto: raw };
     const words = raw.split(' ');
     const tokens = [];
     for (let i = 0; i < words.length; i++) {
@@ -346,30 +345,29 @@ const Q = P.Q = {
       } else tokens.push(w);
     }
     const tc = s => s.toLowerCase().replace(/(^|\s|-)([a-záéíóúñü])/g, (m, a, b) => a + b.toUpperCase());
-    if (tokens.length <= 1) return tc(raw);
+    if (tokens.length <= 1) { const c = tc(raw); return { nombre: c, apellido: c, corto: c }; }
     const esMayus = raw === raw.toUpperCase() && /[A-ZÁÉÍÓÚÑ]/.test(raw);
     const codAp = norm(String(d.codigo || '').split('-')[0]).replace(/[^a-z]/g, '');
     const matchAp = codAp && codAp.length >= 3 ? tokens.findIndex(t => norm(t).replace(/[^a-z]/g, '').includes(codAp)) : -1;
     let nombre = '', apellido = '';
     if (matchAp === 0) {
-      // Formato APELLIDO1 [APELLIDO2] NOMBRE1 [NOMBRE2]
       apellido = tokens[0];
       nombre = tokens.length >= 3 ? tokens[2] : tokens[1];
     } else if (matchAp > 0) {
-      // Formato NOMBRE1 [NOMBRE2] APELLIDO1 [APELLIDO2]
       nombre = tokens[0];
       apellido = tokens[matchAp];
     } else if (esMayus) {
-      // Sin código o sin coincidencia, todo mayúsculas (estándar DOTACIÓN: APELLIDO1 [APELLIDO2] NOMBRE1 ...)
       apellido = tokens[0];
       nombre = tokens.length >= 3 ? tokens[2] : tokens[1];
     } else {
-      // Formato normal (ej. PIE): Nombre1 [Nombre2] Apellido1 [Apellido2]
       nombre = tokens[0];
-      apellido = tokens.length >= 4 ? tokens[2] : tokens.length === 3 ? tokens[1] : tokens[1];
+      apellido = tokens.length >= 4 ? tokens[2] : tokens[1];
     }
-    return `${tc(nombre)} ${tc(apellido)}`.trim();
+    const n = tc(nombre), a = tc(apellido);
+    return { nombre: n, apellido: a, corto: `${n} ${a}`.trim() };
   },
+  nombreCorto: docOrId => Q.partesNombre(docOrId).corto,
+  apellidoDoc: docOrId => Q.partesNombre(docOrId).apellido,
   codDoc: id => { const d = Q.docente(id); return d ? (d.codigo || d.nombre) : ''; },
   nombreCurso: id => Q.curso(id)?.nombre || id,
   cortoAsig: id => Q.asig(id)?.corto || Q.asig(id)?.nombre || id,

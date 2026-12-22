@@ -118,23 +118,11 @@ Object.assign(P, {
     this.imprimir(html, `Asignación ${DB.cfg().anio} por ciclo`, { oficio: true });
   },
 
-  /** Planilla imprimible de Docentes y carga (respeta el filtro activo en pantalla). */
+  /** Planilla imprimible de Docentes y carga (respeta el filtro y orden activos en pantalla). */
   docDocentesCarga() {
     const cfg = DB.cfg();
     const fecha = fmtFecha(hoy());
-    const f = S.filtro.doc || { q: '', est: '' };
-    const q = norm(f.q);
-    let lista = Q.docentes().map(d => {
-      const c = this.cargaDocente(d.id);
-      const req = c.aula ? contratoDeAula(c.aula) : 0;
-      const excede = c.aula > 0 && req === null;
-      return { d, c, req: excede ? Math.ceil(c.crono) : (req || 0), excede };
-    });
-    if (q) lista = lista.filter(x => norm(`${x.d.nombre} ${x.d.codigo} ${x.d.depto} ${x.d.ciclo}`).includes(q));
-    if (f.est === 'sobre') lista = lista.filter(x => x.c.contrato && x.c.aula > x.c.max);
-    if (f.est === 'bajo') lista = lista.filter(x => x.c.aula < x.c.max);
-    if (f.est === 'vacante') lista = lista.filter(x => x.d.vacante);
-    if (f.est === 'sin') lista = lista.filter(x => !x.c.aula);
+    const { lista, f } = this.docentesFiltradosYOrdenados();
     const filtrosTxt = [];
     const estNom = { sobre: 'Sobre el máximo', bajo: 'Con horas disponibles', sin: 'Sin horas de aula', vacante: 'Vacantes' }[f.est];
     if (estNom) filtrosTxt.push(estNom);

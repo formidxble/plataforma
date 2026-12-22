@@ -110,60 +110,101 @@ Object.assign(P, {
   // ===================================================================
   // DOCENTES
   // ===================================================================
-  vista_docentes() {
-    const f = S.filtro.doc = S.filtro.doc || { q: '', est: '' };
+  ordenarDocentesPor(col) {
+    const f = S.filtro.doc = S.filtro.doc || { q: '', est: '', ord: 'apellido', dir: 1 };
+    const esNum = ['ped', 'req', 'sr', 'sep', 'pie', 'total'].includes(col);
+    if (f.ord === col) f.dir = -(f.dir || 1);
+    else { f.ord = col; f.dir = esNum ? -1 : 1; }
+    this.render();
+  },
+  docentesFiltradosYOrdenados() {
+    const f = S.filtro.doc = S.filtro.doc || { q: '', est: '', ord: 'apellido', dir: 1 };
+    if (!f.ord) f.ord = 'apellido';
+    if (!f.dir) f.dir = 1;
     const q = norm(f.q);
     let lista = Q.docentes().map(d => {
       const c = this.cargaDocente(d.id);
       const req = c.aula ? contratoDeAula(c.aula) : 0;
       const excede = c.aula > 0 && req === null;
-      return { d, c, req: excede ? Math.ceil(c.crono) : (req || 0), excede };
+      return {
+        d, c,
+        req: excede ? Math.ceil(c.crono) : (req || 0),
+        excede,
+        sr: Q.contratoTipo(d, 'SR'),
+        sep: Q.contratoTipo(d, 'SEP'),
+        pie: Q.contratoTipo(d, 'PIE'),
+        jef: Q.jefatura(d.id),
+        depto: [d.depto, d.ciclo].filter(Boolean).join(' · ')
+      };
     });
     if (q) lista = lista.filter(x => norm(`${x.d.nombre} ${x.d.codigo} ${x.d.depto} ${x.d.ciclo}`).includes(q));
     if (f.est === 'sobre') lista = lista.filter(x => x.c.contrato && x.c.aula > x.c.max);
     if (f.est === 'bajo') lista = lista.filter(x => x.c.aula < x.c.max);
     if (f.est === 'vacante') lista = lista.filter(x => x.d.vacante);
     if (f.est === 'sin') lista = lista.filter(x => !x.c.aula);
+    const dir = f.dir, ord = f.ord;
+    const cmpTxt = (a, b) => String(a || '').localeCompare(String(b || ''), 'es');
+    const tie = (a, b) => cmpTxt(Q.apellidoDoc(a.d), Q.apellidoDoc(b.d)) || cmpTxt(Q.nombreCorto(a.d), Q.nombreCorto(b.d));
+    const estPeso = x => x.d.vacante ? 4 : !x.c.contrato ? 3 : x.c.aula > x.c.max ? 0 : x.c.dif > 0 ? 2 : 1;
+    lista.sort((a, b) => {
+      let r = 0;
+      if (ord === 'apellido') r = cmpTxt(Q.apellidoDoc(a.d), Q.apellidoDoc(b.d));
+      else if (ord === 'nombre') r = cmpTxt(Q.nombreCorto(a.d), Q.nombreCorto(b.d));
+      else if (ord === 'ped') r = a.c.aula - b.c.aula;
+      else if (ord === 'req') r = a.req - b.req;
+      else if (ord === 'sr') r = a.sr - b.sr;
+      else if (ord === 'sep') r = a.sep - b.sep;
+      else if (ord === 'pie') r = a.pie - b.pie;
+      else if (ord === 'total') r = a.c.contrato - b.c.contrato;
+      else if (ord === 'depto') r = cmpTxt(a.depto, b.depto);
+      else if (ord === 'jef') r = cmpTxt(a.jef || 'zzz', b.jef || 'zzz');
+      else if (ord === 'estado') r = estPeso(a) - estPeso(b) || (a.c.dif - b.c.dif);
+      return (r * dir) || tie(a, b);
+    });
+    return { lista, f };
+  },
+  vista_docentes() {
+    const { lista, f } = this.docentesFiltradosYOrdenados();
     const estado = x => x.d.vacante ? chip('Vacante', 'warn') : !x.c.contrato ? chip('Sin contrato', 'warn') : x.c.aula > x.c.max ? chip(`+${fmtN(-x.c.dif)} sobre`, 'proto') : x.c.dif > 0 ? chip(`${fmtN(x.c.dif)} disp.`, 'neutral') : chip('OK', 'conv');
     const sum = fn => lista.reduce((t, x) => t + num(fn(x)), 0);
-    return `<header class="page__head"><div><h1>Docentes y carga</h1><p class="lede">Vista tipo planilla: haga clic en <strong>Hrs. Ped.</strong> o <strong>Req. SR</strong> para ver las asignaturas que generan esas horas.</p></div>
+    const flecha = col => f.ord === col ? (f.dir > 0 ? ' ▲' : ' ▼') : '';
+    const thOrd = (col, label, cls = '', tit = '') => `<th class="${cls} pl-cell-click" onclick="P.ordenarDocentesPor('${col}')" title="${esc(tit || 'Clic para ordenar')}">${label}${flecha(col)}</th>`;
+    return `<header class="page__head"><div><h1>Docentes y carga</h1><p class="lede">Haga clic en cualquier encabezado para ordenar, o en <strong>Hrs. Ped.</strong> / <strong>Req. SR</strong> para ver las asignaturas.</p></div>
       <div class="row-actions"><button class="btn" onclick="P.imprimirDocentesCarga()">${ico('printer')}Imprimir</button><button class="btn btn--primary" onclick="P.editarDocente('')">${ico('user-plus')}Nuevo docente</button></div></header>
       <section class="panel"><div class="filters pl-filtros">${field('Buscar', `<input type="search" class="input input--sm" value="${esc(f.q)}" placeholder="Nombre, departamento, ciclo" oninput="S.filtro.doc.q=this.value; clearTimeout(P._qt); P._qt=setTimeout(()=>{P.render(); const i=document.querySelector('.pl-filtros input'); i.focus(); i.setSelectionRange(i.value.length,i.value.length)},300)">`)}
-        <div class="segs" role="group" aria-label="Filtro">${[['', 'Todos'], ['sobre', 'Sobre el máximo'], ['bajo', 'Con horas disponibles'], ['sin', 'Sin horas de aula'], ['vacante', 'Vacantes']].map(([v, t]) => `<button class="seg" aria-pressed="${f.est === v}" onclick="S.filtro.doc.est='${v}'; P.render()">${t}</button>`).join('')}</div></div>
+        <div class="segs" role="group" aria-label="Filtro">${[['', 'Todos'], ['sobre', 'Sobre el máximo'], ['bajo', 'Con horas disponibles'], ['sin', 'Sin horas de aula'], ['vacante', 'Vacantes']].map(([v, t]) => `<button class="seg" aria-pressed="${f.est === v}" onclick="S.filtro.doc.est='${v}'; P.render()">${t}</button>`).join('')}</div>
+        <div class="segs" role="group" aria-label="Orden nombre/apellido">${[['apellido', 'Por apellido'], ['nombre', 'Por nombre']].map(([v, t]) => `<button class="seg" aria-pressed="${f.ord === v}" onclick="P.ordenarDocentesPor('${v}')">${t}${f.ord === v ? (f.dir > 0 ? ' ▲' : ' ▼') : ''}</button>`).join('')}</div></div>
       ${lista.length ? `<div class="table-wrap pl-sticky-wrap"><table class="table table--dense pl-dense pl-sheet pl-tabla-doc"><thead><tr>
-        <th>Docente</th>
-        <th class="t-num pl-col-ped" title="Horas pedagógicas asignadas (clic en celda para ver asignaturas)">Hrs. Ped.</th>
-        <th class="t-num pl-col-req" title="Horas de contrato SR requeridas según tabla 65/35 (clic en celda para ver asignaturas)">Req. SR</th>
-        <th class="t-num pl-col-sr"><span class="pl-dot pl-dot--sr" aria-hidden="true"></span>SR</th>
-        <th class="t-num pl-col-sep"><span class="pl-dot pl-dot--sep" aria-hidden="true"></span>SEP</th>
-        <th class="t-num pl-col-pie"><span class="pl-dot pl-dot--pie" aria-hidden="true"></span>PIE</th>
-        <th class="t-num">Total</th>
-        <th>Depto. · ciclo</th>
-        <th>Jef. ${esc(String(DB.cfg().anio).slice(2))}</th>
-        <th>Estado</th>
+        ${thOrd(f.ord === 'nombre' ? 'nombre' : 'apellido', 'Docente', '', 'Clic para ordenar por apellido o nombre')}
+        ${thOrd('ped', 'Hrs. Ped.', 't-num pl-col-ped', 'Ordenar por horas pedagógicas')}
+        ${thOrd('req', 'Req. SR', 't-num pl-col-req', 'Ordenar por horas requeridas SR')}
+        ${thOrd('sr', '<span class="pl-dot pl-dot--sr" aria-hidden="true"></span>SR', 't-num pl-col-sr', 'Ordenar por contrato SR')}
+        ${thOrd('sep', '<span class="pl-dot pl-dot--sep" aria-hidden="true"></span>SEP', 't-num pl-col-sep', 'Ordenar por contrato SEP')}
+        ${thOrd('pie', '<span class="pl-dot pl-dot--pie" aria-hidden="true"></span>PIE', 't-num pl-col-pie', 'Ordenar por contrato PIE')}
+        ${thOrd('total', 'Total', 't-num', 'Ordenar por contrato total')}
+        ${thOrd('depto', 'Depto. · ciclo', '', 'Ordenar por departamento y ciclo')}
+        ${thOrd('jef', `Jef. ${esc(String(DB.cfg().anio).slice(2))}`, '', 'Ordenar por jefatura')}
+        ${thOrd('estado', 'Estado', '', 'Ordenar por estado de carga')}
       </tr></thead><tbody>
-        ${lista.map(x => {
-          const sr = Q.contratoTipo(x.d, 'SR'), sep = Q.contratoTipo(x.d, 'SEP'), pie = Q.contratoTipo(x.d, 'PIE');
-          return `<tr class="${x.d.vacante ? 'is-muted' : ''}">
+        ${lista.map(x => `<tr class="${x.d.vacante ? 'is-muted' : ''}">
             <td class="pl-sheet-nom"><button class="link-btn pl-doc-nom" title="${esc(x.d.nombre || x.d.codigo)}" onclick="P.editarDocente('${esc(x.d.id)}')">${esc(Q.nombreCorto(x.d))}</button></td>
             <td class="t-num num pl-col-ped pl-cell-click" onclick="P.abrirPopupHoras('${esc(x.d.id)}', event)" title="Clic para ver asignaturas">${x.c.aula ? `<strong>${fmtN(x.c.aula)}</strong>` : '<span class="muted">0</span>'}</td>
             <td class="t-num num pl-col-req pl-cell-click" ${x.excede ? 'data-level="high"' : ''} onclick="P.abrirPopupHoras('${esc(x.d.id)}', event)" title="Clic para ver asignaturas">${x.req ? (x.excede ? `>${fmtN(x.req)}` : fmtN(x.req)) : '<span class="muted">0</span>'}</td>
-            <td class="t-num num pl-col-sr">${sr ? fmtN(sr) : ''}</td>
-            <td class="t-num num pl-col-sep">${sep ? fmtN(sep) : ''}</td>
-            <td class="t-num num pl-col-pie">${pie ? fmtN(pie) : ''}</td>
+            <td class="t-num num pl-col-sr">${x.sr ? fmtN(x.sr) : ''}</td>
+            <td class="t-num num pl-col-sep">${x.sep ? fmtN(x.sep) : ''}</td>
+            <td class="t-num num pl-col-pie">${x.pie ? fmtN(x.pie) : ''}</td>
             <td class="t-num num"><strong>${x.c.contrato ? fmtN(x.c.contrato) : ''}</strong></td>
-            <td class="small">${esc([x.d.depto, x.d.ciclo].filter(Boolean).join(' · '))}</td>
-            <td class="small">${esc(Q.jefatura(x.d.id))}</td>
+            <td class="small">${esc(x.depto)}</td>
+            <td class="small">${esc(x.jef)}</td>
             <td>${estado(x)}</td>
-          </tr>`;
-        }).join('')}
+          </tr>`).join('')}
         </tbody><tfoot><tr class="pl-sheet-tot">
           <th>Total (${lista.length})</th>
           <th class="t-num num pl-col-ped">${fmtN(sum(x => x.c.aula))}</th>
           <th class="t-num num pl-col-req">${fmtN(sum(x => x.req))}</th>
-          <th class="t-num num pl-col-sr">${fmtN(sum(x => Q.contratoTipo(x.d, 'SR')))}</th>
-          <th class="t-num num pl-col-sep">${fmtN(sum(x => Q.contratoTipo(x.d, 'SEP')))}</th>
-          <th class="t-num num pl-col-pie">${fmtN(sum(x => Q.contratoTipo(x.d, 'PIE')))}</th>
+          <th class="t-num num pl-col-sr">${fmtN(sum(x => x.sr))}</th>
+          <th class="t-num num pl-col-sep">${fmtN(sum(x => x.sep))}</th>
+          <th class="t-num num pl-col-pie">${fmtN(sum(x => x.pie))}</th>
           <th class="t-num num">${fmtN(sum(x => x.c.contrato))}</th>
           <th colspan="3"></th>
         </tr></tfoot></table></div>` : empty('users-round', S.docentes.length ? 'Ningún docente coincide con el filtro.' : 'Importe la DOTACIÓN o agregue docentes.')}
