@@ -141,12 +141,11 @@ Object.assign(P, {
         <th>Depto. · ciclo</th>
         <th>Jef. ${esc(String(DB.cfg().anio).slice(2))}</th>
         <th>Estado</th>
-        <th class="t-actions"></th>
       </tr></thead><tbody>
         ${lista.map(x => {
           const sr = Q.contratoTipo(x.d, 'SR'), sep = Q.contratoTipo(x.d, 'SEP'), pie = Q.contratoTipo(x.d, 'PIE');
           return `<tr class="${x.d.vacante ? 'is-muted' : ''}">
-            <td class="pl-sheet-nom"><button class="link-btn pl-doc-nom" onclick="P.editarDocente('${esc(x.d.id)}')">${esc(x.d.nombre || x.d.codigo)}</button></td>
+            <td class="pl-sheet-nom"><button class="link-btn pl-doc-nom" title="${esc(x.d.nombre || x.d.codigo)}" onclick="P.editarDocente('${esc(x.d.id)}')">${esc(Q.nombreCorto(x.d))}</button></td>
             <td class="t-num num pl-col-ped pl-cell-click" onclick="P.abrirPopupHoras('${esc(x.d.id)}', event)" title="Clic para ver asignaturas">${x.c.aula ? `<strong>${fmtN(x.c.aula)}</strong>` : '<span class="muted">0</span>'}</td>
             <td class="t-num num pl-col-req pl-cell-click" ${x.excede ? 'data-level="high"' : ''} onclick="P.abrirPopupHoras('${esc(x.d.id)}', event)" title="Clic para ver asignaturas">${x.req ? (x.excede ? `>${fmtN(x.req)}` : fmtN(x.req)) : '<span class="muted">0</span>'}</td>
             <td class="t-num num pl-col-sr">${sr ? fmtN(sr) : ''}</td>
@@ -156,7 +155,6 @@ Object.assign(P, {
             <td class="small">${esc([x.d.depto, x.d.ciclo].filter(Boolean).join(' · '))}</td>
             <td class="small">${esc(Q.jefatura(x.d.id))}</td>
             <td>${estado(x)}</td>
-            <td class="t-actions"><div class="row-actions"><button class="icon-btn icon-btn--sm" title="Editar docente" aria-label="Editar" onclick="P.editarDocente('${esc(x.d.id)}')">${ico('pencil')}</button><button class="icon-btn icon-btn--sm" title="Horario" aria-label="Horario" onclick="S.sel.docente='${esc(x.d.id)}'; P.ir('docente')">${ico('calendar')}</button><button class="icon-btn icon-btn--sm" title="Entrega de carga" aria-label="Entrega de carga" onclick="S.sel.docente='${esc(x.d.id)}'; P.ir('entrega')">${ico('file-signature')}</button></div></td>
           </tr>`;
         }).join('')}
         </tbody><tfoot><tr class="pl-sheet-tot">
@@ -167,7 +165,7 @@ Object.assign(P, {
           <th class="t-num num pl-col-sep">${fmtN(sum(x => Q.contratoTipo(x.d, 'SEP')))}</th>
           <th class="t-num num pl-col-pie">${fmtN(sum(x => Q.contratoTipo(x.d, 'PIE')))}</th>
           <th class="t-num num">${fmtN(sum(x => x.c.contrato))}</th>
-          <th colspan="4"></th>
+          <th colspan="3"></th>
         </tr></tfoot></table></div>` : empty('users-round', S.docentes.length ? 'Ningún docente coincide con el filtro.' : 'Importe la DOTACIÓN o agregue docentes.')}
       </section>`;
   },
@@ -183,11 +181,11 @@ Object.assign(P, {
     pop.id = 'pl-pop-horas';
     pop.className = 'pl-pop';
     pop.setAttribute('role', 'dialog');
-    pop.setAttribute('aria-label', `Asignaturas de ${d.nombre || d.codigo}`);
+    pop.setAttribute('aria-label', `Asignaturas de ${Q.nombreCorto(d)}`);
     const cursosTxt = a => { const cs = this.cursosDe(a); return cs.length > 2 ? this.resumirCursos(cs) : cs.map(x => Q.nombreCurso(x)).join(', '); };
     const dotCls = t => t === 'SEP' ? 'pl-dot--sep' : t === 'PIE' ? 'pl-dot--pie' : 'pl-dot--sr';
     pop.innerHTML = `<div class="pl-pop__head">
-        <div><strong>${esc(d.nombre || d.codigo)}</strong><div class="small muted">${fmtN(c.aula)} h ped. · ${esc(req)} h req. SR</div></div>
+        <div><strong>${esc(Q.nombreCorto(d))}</strong><div class="small muted">${fmtN(c.aula)} h ped. · ${esc(req)} h req. SR</div></div>
         <button type="button" class="icon-btn icon-btn--sm" aria-label="Cerrar" onclick="P.cerrarPopupHoras()">${ico('x')}</button>
       </div>
       ${filas.length ? `<table class="pl-pop__tbl"><thead><tr><th>Curso</th><th>Asignatura</th><th class="t-num">Hrs</th></tr></thead><tbody>
@@ -195,7 +193,12 @@ Object.assign(P, {
           <td>${esc(cursosTxt(a))}</td>
           <td><span class="pl-dot ${dotCls(a.tipo || 'SR')}" title="${esc(a.tipo || 'SR')}"></span>${esc(Q.asig(a.asignatura)?.corto || Q.asig(a.asignatura)?.nombre || a.asignatura)}${a.nombre ? ` · ${esc(a.nombre)}` : ''}</td>
           <td class="t-num num"><strong>${fmtN(a.horas)}</strong></td></tr>`).join('')}
-      </tbody></table>` : '<p class="small muted" style="margin:0.4rem 0">Sin asignaturas asignadas.</p>'}`;
+      </tbody></table>` : '<p class="small muted" style="margin:0.4rem 0">Sin asignaturas asignadas.</p>'}
+      <div class="pl-pop__foot">
+        <button type="button" class="link-btn" onclick="P.cerrarPopupHoras(); P.editarDocente('${esc(d.id)}')">Editar ficha</button>
+        <button type="button" class="link-btn" onclick="P.cerrarPopupHoras(); S.sel.docente='${esc(d.id)}'; P.ir('docente')">Ver horario</button>
+        <button type="button" class="link-btn" onclick="P.cerrarPopupHoras(); S.sel.docente='${esc(d.id)}'; P.ir('entrega')">Entrega de carga</button>
+      </div>`;
     document.body.appendChild(pop);
     icons();
     // Posicionar junto a la celda clicada sin salirse de la pantalla
@@ -231,7 +234,7 @@ Object.assign(P, {
     const n = (k, l) => field(l, `<input type="number" step="1" min="0" max="44" class="input num" id="dd-${k}" value="${esc(h[k] ?? '')}">`);
     const bloq = (d.bloqueos || []).map((b, i) => this.filaBloqueo(b, i)).join('');
     ui.modal({ title: id ? `Editar: ${d.nombre || d.codigo}` : 'Nuevo docente', size: 'lg',
-      extra: id ? `<button type="button" class="btn btn--danger" onclick="P.borrarDocente('${esc(id)}')">${ico('trash-2')}Eliminar</button>` : '',
+      extra: id ? `<button type="button" class="btn btn--danger" onclick="P.borrarDocente('${esc(id)}')">${ico('trash-2')}Eliminar</button><button type="button" class="btn" onclick="ui.close(); S.sel.docente='${esc(id)}'; P.ir('docente')">${ico('calendar')}Horario</button><button type="button" class="btn" onclick="ui.close(); S.sel.docente='${esc(id)}'; P.ir('entrega')">${ico('file-signature')}Entrega de carga</button>` : '',
       body: `<div class="grid-2">
         ${field('Nombre completo', `<input class="input" id="dd-nombre" value="${esc(d.nombre || '')}">`)}${field('Código (como en la hoja SR)', `<input class="input num" id="dd-codigo" value="${esc(d.codigo || '')}" placeholder="APELLIDO-I">`)}
         ${field('RUT', `<input class="input num" id="dd-rut" value="${esc(d.rut || '')}">`)}${field('Correo', `<input class="input" type="email" id="dd-correo" value="${esc(d.correo || '')}">`)}

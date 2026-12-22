@@ -157,7 +157,7 @@ Object.assign(P, {
         <tbody>
           ${lista.map((x, i) => `<tr>
             <td class="num">${i + 1}</td>
-            <td><strong>${esc(x.d.nombre || x.d.codigo)}</strong></td>
+            <td><strong>${esc(Q.nombreCorto(x.d))}</strong></td>
             <td class="num"><strong>${fmtN(x.c.aula)}</strong></td>
             <td class="num ${x.excede ? 'is-sin' : ''}">${x.req ? (x.excede ? `>${fmtN(x.req)}` : fmtN(x.req)) : ''}</td>
             <td class="num">${fmtN(Q.contratoTipo(x.d, 'SR')) || ''}</td>

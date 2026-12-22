@@ -328,6 +328,48 @@ const Q = P.Q = {
   asignaturas: () => [...S.asignaturas].sort(byOrden),
   espacios: () => [...S.espacios].sort(byOrden),
   nombreDoc: id => { const d = Q.docente(id); return d ? (d.nombre || d.codigo) : (id ? '¿' + id + '?' : 'Sin docente'); },
+  /** Solo primer nombre y primer apellido (ej.: "ALVARADO PINTO ANA LUISA" → "Ana Alvarado", "Flor Alejandra Romero Rifo" → "Flor Romero"). */
+  nombreCorto: docOrId => {
+    const d = typeof docOrId === 'object' ? docOrId : Q.docente(docOrId);
+    if (!d) return '';
+    const raw = String(d.nombre || d.codigo || '').trim().replace(/\s+/g, ' ');
+    if (!raw) return '';
+    if (d.vacante || /^(profe|educad|docente|vacante)\b/i.test(raw)) return raw;
+    // Agrupar partículas compuestas (de, del, de la, san) con la palabra siguiente
+    const words = raw.split(' ');
+    const tokens = [];
+    for (let i = 0; i < words.length; i++) {
+      const w = words[i], lw = norm(w);
+      if ((lw === 'de' || lw === 'del' || lw === 'la' || lw === 'las' || lw === 'los' || lw === 'san') && i + 1 < words.length) {
+        if (lw === 'de' && norm(words[i + 1]) === 'la' && i + 2 < words.length) { tokens.push(`${w} ${words[i + 1]} ${words[i + 2]}`); i += 2; }
+        else { tokens.push(`${w} ${words[i + 1]}`); i += 1; }
+      } else tokens.push(w);
+    }
+    const tc = s => s.toLowerCase().replace(/(^|\s|-)([a-záéíóúñü])/g, (m, a, b) => a + b.toUpperCase());
+    if (tokens.length <= 1) return tc(raw);
+    const esMayus = raw === raw.toUpperCase() && /[A-ZÁÉÍÓÚÑ]/.test(raw);
+    const codAp = norm(String(d.codigo || '').split('-')[0]).replace(/[^a-z]/g, '');
+    const matchAp = codAp && codAp.length >= 3 ? tokens.findIndex(t => norm(t).replace(/[^a-z]/g, '').includes(codAp)) : -1;
+    let nombre = '', apellido = '';
+    if (matchAp === 0) {
+      // Formato APELLIDO1 [APELLIDO2] NOMBRE1 [NOMBRE2]
+      apellido = tokens[0];
+      nombre = tokens.length >= 3 ? tokens[2] : tokens[1];
+    } else if (matchAp > 0) {
+      // Formato NOMBRE1 [NOMBRE2] APELLIDO1 [APELLIDO2]
+      nombre = tokens[0];
+      apellido = tokens[matchAp];
+    } else if (esMayus) {
+      // Sin código o sin coincidencia, todo mayúsculas (estándar DOTACIÓN: APELLIDO1 [APELLIDO2] NOMBRE1 ...)
+      apellido = tokens[0];
+      nombre = tokens.length >= 3 ? tokens[2] : tokens[1];
+    } else {
+      // Formato normal (ej. PIE): Nombre1 [Nombre2] Apellido1 [Apellido2]
+      nombre = tokens[0];
+      apellido = tokens.length >= 4 ? tokens[2] : tokens.length === 3 ? tokens[1] : tokens[1];
+    }
+    return `${tc(nombre)} ${tc(apellido)}`.trim();
+  },
   codDoc: id => { const d = Q.docente(id); return d ? (d.codigo || d.nombre) : ''; },
   nombreCurso: id => Q.curso(id)?.nombre || id,
   cortoAsig: id => Q.asig(id)?.corto || Q.asig(id)?.nombre || id,
