@@ -236,7 +236,7 @@ Object.assign(P, {
         ciclo: this.cicloPlataforma(c.ciclo),
         jornada: jornadaPlat,
         sala_id: c.sala ? (salaIdDe.get(String(c.sala)) || c.sala) : '',
-        profesor_jefe_id: c.jefe ? (funcIdDe.get(String(c.jefe)) || '') : '',
+        profesor_jefe_id: (() => { const jf = Q.jefeCurso(c); return jf ? (funcIdDe.get(String(jf)) || '') : ''; })(),
         profesor_pie_id: pieIds[0] || '',
         equipo_pie_ids: pieIds.slice(1).join(',')
       };
@@ -337,7 +337,7 @@ Object.assign(P, {
       if (d.vacante || !d.correo) return;
       const fid = funcIdDe.get(String(d.id)) || '';
       const misCursos = new Set();
-      S.cursos.filter(c => same(c.jefe, d.id)).forEach(c => misCursos.add(cursoIdDe.get(String(c.id)) || c.nombre));
+      S.cursos.filter(c => same(Q.jefeCurso(c), d.id)).forEach(c => misCursos.add(cursoIdDe.get(String(c.id)) || c.nombre));
       S.asignaciones.filter(a => same(a.docente, d.id) && num(a.horas) > 0).forEach(a => this.cursosDe(a).forEach(cid => misCursos.add(cursoIdDe.get(String(cid)) || Q.nombreCurso(cid))));
       permisos.push({ email: d.correo.trim().toLowerCase(), func_id: fid, cursos_asignados: [...misCursos].join(', ') });
     });

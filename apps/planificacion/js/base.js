@@ -373,6 +373,14 @@ const Q = P.Q = {
   cortoAsig: id => Q.asig(id)?.corto || Q.asig(id)?.nombre || id,
   contrato: d => ['srTit', 'sepTit', 'pieTit', 'srCta', 'sepCta', 'pieCta'].reduce((s, k) => s + num(d?.horas?.[k]), 0),
   contratoTipo: (d, t) => { const k = t.toLowerCase(); return num(d?.horas?.[k + 'Tit']) + num(d?.horas?.[k + 'Cta']); },
-  /** Curso del que es profesor/a jefe/a */
-  jefatura: id => S.cursos.filter(c => same(c.jefe, id)).map(c => c.nombre).join(', ')
+  /** Profesor/a jefe del curso: se toma de quien hace Orientación en ese curso (o el campo manual si no tiene Orientación). */
+  jefeCurso: cursoOrId => {
+    const c = typeof cursoOrId === 'object' ? cursoOrId : Q.curso(cursoOrId);
+    if (!c) return '';
+    const cid = String(c.id);
+    const ori = S.asignaciones.find(a => a.asignatura === 'ori' && a.docente && (Array.isArray(a.cursos) ? a.cursos.map(String).includes(cid) : same(a.curso, cid)));
+    return ori ? String(ori.docente) : (c.jefe ? String(c.jefe) : '');
+  },
+  /** Curso(s) del que es profesor/a jefe/a (según Orientación). */
+  jefatura: id => Q.cursos().filter(c => same(Q.jefeCurso(c), id)).map(c => c.nombre).join(', ')
 };

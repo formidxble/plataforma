@@ -346,7 +346,7 @@ Object.assign(P, {
     Object.entries(correos).filter(([, l]) => l.length > 1).forEach(([c, l]) => out.push({ nivel: 'warn', txt: `Correo repetido (${c}): ${l.join(', ')}` }));
     S.cursos.forEach(c => {
       const h = S.asignaciones.filter(a => this.cursosDe(a).includes(String(c.id))).reduce((s, a) => s + (a.franja ? 0 : num(a.horas)), 0);
-      if (!c.jefe && c.ciclo !== undefined) out.push({ nivel: 'neutral', txt: `${c.nombre}: sin profesor/a jefe 2027` });
+      if (!Q.jefeCurso(c) && c.ciclo !== undefined) out.push({ nivel: 'neutral', txt: `${c.nombre}: sin profesor/a jefe ${S.anio}` });
       if (!c.sala) out.push({ nivel: 'neutral', txt: `${c.nombre}: sin sala asignada` });
       if (h === 0) out.push({ nivel: 'neutral', txt: `${c.nombre}: no tiene asignaciones` });
     });

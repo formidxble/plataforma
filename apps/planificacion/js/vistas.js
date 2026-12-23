@@ -94,7 +94,7 @@ Object.assign(P, {
     const pasos = [
       ['Importar DOTACIÓN 2027 (hojas SR y Carga 2027)', S.asignaciones.length > 0, 'importar'],
       ['Revisar docentes, horas de contrato y vacantes', S.docentes.length > 0 && !S.docentes.some(d => d.vacante && this.cargaDocente(d.id).aula), 'docentes'],
-      ['Asignar sala, jornada y jefatura a cada curso', S.cursos.every(c => c.sala && c.jefe), 'cursos'],
+      ['Asignar sala, jornada y jefatura a cada curso', S.cursos.every(c => c.sala && Q.jefeCurso(c)), 'cursos'],
       ['Ordenar electivos y franjas (3° y 4° medio, artes/música)', S.asignaciones.some(a => a.franja), 'asignacion'],
       ['Registrar actividades no lectivas fijas (consejo, reuniones, colaborativo)', S.eventos.length > 0, 'eventos'],
       ['Generar y ajustar los horarios por curso', reqGrilla > 0 && ub >= reqGrilla && !an.choques.length, 'horarios'],
@@ -274,7 +274,7 @@ Object.assign(P, {
         ${thOrd('pie', '<span class="pl-dot pl-dot--pie" aria-hidden="true"></span>PIE', 't-num pl-col-pie', 'Ordenar por contrato PIE')}
         ${thOrd('total', 'Total', 't-num', 'Ordenar por contrato total')}
         ${thOrd('depto', 'Depto. · ciclo', '', 'Ordenar por departamento y ciclo')}
-        ${thOrd('jef', `Jef. ${esc(String(DB.cfg().anio).slice(2))}`, '', 'Ordenar por jefatura')}
+        ${thOrd('jef', `Jef. ${esc(String(DB.cfg().anio).slice(2))}`, '', 'Ordenar por jefatura (según Orientación)')}
         ${thOrd('estado', 'Estado', '', 'Ordenar por estado SR / SEP')}
       </tr></thead><tbody>
         ${lista.map(x => `<tr class="${x.d.vacante ? 'is-muted' : ''}">
@@ -708,7 +708,7 @@ Object.assign(P, {
           <td><select class="input" onchange="P.campoCurso('${esc(c.id)}','jornada',this.value)" aria-label="Jornada">${options(S.jornadas.map(j => [j.id, j.nombre]), c.jornada)}</select></td>
           <td><select class="input" onchange="P.campoCurso('${esc(c.id)}','sala',this.value)" aria-label="Sala"><option value="">—</option>${options(espOpts, c.sala)}</select></td>
           <td class="small">${sp ? chip(Q.nombreSede(sp.sede), 'neutral') : '—'}</td>
-          <td><select class="input" onchange="P.campoCurso('${esc(c.id)}','jefe',this.value)" aria-label="Profesor jefe"><option value="">—</option>${options(Q.docentes().filter(d => !d.vacante).map(d => [d.id, d.nombre || d.codigo]), c.jefe)}</select></td>
+          <td><select class="input" onchange="P.campoCurso('${esc(c.id)}','jefe',this.value)" aria-label="Profesor jefe"><option value="">—</option>${options(Q.docentes().filter(d => !d.vacante).map(d => [d.id, d.nombre || d.codigo]), Q.jefeCurso(c))}</select></td>
           <td class="t-num"><input type="number" class="input input--num num" value="${esc(c.horasPlan || '')}" onchange="P.campoCurso('${esc(c.id)}','horasPlan',+this.value)" aria-label="Horas plan"></td>
           <td class="t-num num">${h}</td><td class="t-num num" ${h > cap ? 'data-level="high"' : ''}>${cap}</td></tr>`; }).join('')}</tbody></table></div>
         <div class="row-actions"><button class="btn btn--sm" onclick="P.nuevoCurso()">${ico('plus')}Agregar curso</button></div>
@@ -779,7 +779,13 @@ Object.assign(P, {
     return head + tabs + body;
   },
   campo(col, id, k, v) { const d = DB.get(col, id); if (d) { DB.put(col, { ...d, [k]: v }); this.render(); } },
-  campoCurso(id, k, v) { this.campo('cursos', id, k, v); },
+  campoCurso(id, k, v) {
+    if (k === 'jefe') {
+      const ori = S.asignaciones.find(a => a.asignatura === 'ori' && this.cursosDe(a).length === 1 && same(this.cursosDe(a)[0], id));
+      if (ori) DB.put('asignaciones', { ...ori, docente: v });
+    }
+    this.campo('cursos', id, k, v);
+  },
   nuevaSede() {
     ui.modal({ title: 'Nueva sede', body: `<div class="stack">${field('Nombre', '<input class="input" id="ns-n" placeholder="Ej.: Sede Anexo / Ciclo Menor">')}${field('Dirección o referencia', '<input class="input" id="ns-d" placeholder="Opcional">')}${field('Minutos mínimos de traslado entre sedes', '<input type="number" min="0" max="120" step="5" value="15" class="input num" id="ns-t">')}</div>`,
       onOk: () => {

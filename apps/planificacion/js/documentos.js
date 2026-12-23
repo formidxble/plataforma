@@ -404,7 +404,7 @@ Object.assign(P, {
         let r = r0;
         ws.mergeCells(r, c0, r, c0 + 7);
         const t = ws.getCell(r, c0); t.value = `${cfg.colegio.toUpperCase()} - HORARIO DE CLASES ${cfg.anio}`; t.font = { bold: true, size: 11 }; t.alignment = centro; t.fill = relleno('FFE8EEF2'); r++;
-        ws.mergeCells(r, c0, r, c0 + 2); ws.getCell(r, c0).value = 'P.Jefe: ' + (c.jefe ? Q.nombreDoc(c.jefe) : ''); ws.getCell(r, c0).font = { size: 9.5 };
+        ws.mergeCells(r, c0, r, c0 + 2); { const jf = Q.jefeCurso(c); ws.getCell(r, c0).value = 'P.Jefe: ' + (jf ? Q.nombreDoc(jf) : ''); } ws.getCell(r, c0).font = { size: 9.5 };
         ws.mergeCells(r, c0 + 3, r, c0 + 5); ws.getCell(r, c0 + 3).value = this.nombreCursoExport(c); ws.getCell(r, c0 + 3).font = { bold: true, size: 11 }; ws.getCell(r, c0 + 3).alignment = centro;
         ws.mergeCells(r, c0 + 6, r, c0 + 7); ws.getCell(r, c0 + 6).value = salaTxt; ws.getCell(r, c0 + 6).alignment = { horizontal: 'right', vertical: 'middle' }; ws.getCell(r, c0 + 6).font = { bold: true, size: 9.5 };
         r++;
