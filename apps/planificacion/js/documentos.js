@@ -279,14 +279,23 @@ Object.assign(P, {
     this.imprimir(html, tipo === 'entrega' ? `Entrega de carga ${DB.cfg().anio}` : `Horarios docentes ${DB.cfg().anio}`);
   },
 
+  _nombreAsigEntrega(a, sinNomTaller = !!S.filtro.entSinNombreTaller) {
+    const base = Q.asig(a.asignatura)?.nombre || a.asignatura;
+    const esTaller = /^ta\d+$/i.test(String(a.asignatura || '')) || /^taller\b/i.test(norm(base));
+    if (sinNomTaller && esTaller) return base;
+    return a.nombre ? `${base} · ${a.nombre}` : base;
+  },
+
   // ===================================================================
   // ENTREGA DE CARGA (reemplaza la hoja "Docentes" de DOTACIÓN)
   // ===================================================================
   vista_entrega() {
     const t = S.filtro.ent = S.filtro.ent || 'doc';
+    const sinNomTaller = !!S.filtro.entSinNombreTaller;
+    const chkTaller = `<label class="check" title="Borra el nombre específico de cada taller (deja solo Taller 1, Taller 2…) en la vista, PDF e impresión"><input type="checkbox" ${sinNomTaller ? 'checked' : ''} onchange="S.filtro.entSinNombreTaller=this.checked; P.render()"><span>Ocultar nombres de talleres</span></label>`;
     const tabs = `<div class="tabs" role="tablist">${[['doc', 'Documento por docente'], ['tabla', 'Planilla consolidada']].map(([k, l]) => `<button class="tab" role="tab" aria-selected="${t === k}" onclick="S.filtro.ent='${k}'; P.render()">${l}</button>`).join('')}</div>`;
     const head = `<header class="page__head"><div><h1>Entrega de carga horaria ${esc(DB.cfg().anio)}</h1><p class="lede">Reemplaza la última hoja de DOTACIÓN: se arma sola desde la base de dotación y se imprime o exporta en Excel con <strong>un profesor por hoja</strong> listo para firma.</p></div>
-      <div class="row-actions"><button class="btn" onclick="P.imprimirTodos('entrega')">${ico('printer')}Imprimir todas</button><button class="btn" onclick="P.exportarEntrega()">${ico('table-2')}Excel consolidado</button><button class="btn btn--primary" onclick="P.exportarEntregaPorDocente()">${ico('file-spreadsheet')}Excel (1 hoja por docente)</button></div></header>`;
+      <div class="row-actions">${chkTaller}<button class="btn" onclick="P.imprimirTodos('entrega')">${ico('printer')}Imprimir todas</button><button class="btn" onclick="P.exportarEntrega()">${ico('table-2')}Excel consolidado</button><button class="btn btn--primary" onclick="P.exportarEntregaPorDocente()">${ico('file-spreadsheet')}Excel (1 hoja por docente)</button></div></header>`;
     if (!S.docentes.length) return head + `<section class="panel">${empty('file-signature', 'Importe la DOTACIÓN o agregue docentes primero.')}</section>`;
     if (t === 'tabla') {
       const filas = Q.docentes().map(d => ({ d, c: this.cargaDocente(d.id) }));
@@ -296,7 +305,7 @@ Object.assign(P, {
           <td class="small">${c.lista.map(a => esc(this.textoAsignacion(a))).join('<br>')}</td><td class="small">${esc(d.otras || '')}</td></tr>`).join('')}</tbody></table></div></section>`;
     }
     const sel = this.selectorDocente('entrega'); const d = Q.docente(S.sel.docente);
-    return head + tabs + `<section class="panel"><div class="toolbar">${sel}<div class="row-actions"><button class="btn btn--sm" onclick="P.editarDocente('${esc(d.id)}')">${ico('pencil')}Editar docente y otras funciones</button><button class="btn btn--sm" onclick="P.imprimir(P.docEntrega(S.sel.docente), 'Entrega de carga ' + Q.nombreDoc(S.sel.docente))">${ico('printer')}Imprimir</button></div></div>
+    return head + tabs + `<section class="panel"><div class="toolbar">${sel}<div class="row-actions"><button class="btn btn--sm" onclick="P.editarDocente('${esc(d.id)}')">${ico('pencil')}Editar docente y otras funciones</button><button class="btn btn--sm" onclick="P.imprimir(P.docEntrega(S.sel.docente), 'Entrega de carga ' + Q.nombreDoc(S.sel.docente))">${ico('printer')}Imprimir / PDF</button></div></div>
       <div class="pl-doc-wrap">${this.docEntrega(d.id)}</div></section>`;
   },
   docEntrega(id) {
@@ -304,7 +313,7 @@ Object.assign(P, {
     const cfg = DB.cfg(); const c = this.cargaDocente(id);
     const filas = [...c.lista].sort((a, b) => (Q.curso(this.cursosDe(a)[0])?.orden ?? 99) - (Q.curso(this.cursosDe(b)[0])?.orden ?? 99) || (Q.asig(a.asignatura)?.orden ?? 99) - (Q.asig(b.asignatura)?.orden ?? 99));
     const cursosTxt = a => { const cs = this.cursosDe(a); return cs.length > 2 ? this.resumirCursos(cs) : cs.map(x => Q.nombreCurso(x)).join(', '); };
-    const asigTxt = a => { const base = Q.asig(a.asignatura)?.nombre || a.asignatura; return a.nombre ? `${base} · ${a.nombre}` : base; };
+    const asigTxt = a => this._nombreAsigEntrega(a);
     const sr = Q.contratoTipo(d, 'SR'), sep = Q.contratoTipo(d, 'SEP'), pie = Q.contratoTipo(d, 'PIE');
     return `<article class="doc pl-doc pl-doc--propuesta">
       <header class="pl-prop-head">
@@ -720,8 +729,7 @@ Object.assign(P, {
           filas.forEach(a => {
             const cs = this.cursosDe(a);
             const curTxt = cs.length > 2 ? this.resumirCursos(cs) : cs.map(x => Q.nombreCurso(x)).join(', ');
-            const baseAsig = Q.asig(a.asignatura)?.nombre || a.asignatura;
-            putRow([curTxt, a.nombre ? `${baseAsig} · ${a.nombre}` : baseAsig, num(a.horas)]);
+            putRow([curTxt, this._nombreAsigEntrega(a), num(a.horas)]);
           });
         } else {
           ws.mergeCells(r, 1, r, 3); ws.getCell(r, 1).value = 'Sin horas lectivas asignadas.'; ws.getCell(r, 1).border = borde; ws.getCell(r, 1).alignment = centro; r++;
